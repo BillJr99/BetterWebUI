@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: ["**"]
 
+# One run per branch: a new push cancels the older run for the same branch, and a
+# push plus its pull request share a group so the same commit is not tested twice.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   # ---------------------------------------------------------------------------
   # Backend + frontend tests
@@ -292,7 +298,7 @@ jobs:
   # ---------------------------------------------------------------------------
   e2e-ui:
     name: End-to-end + UI (full stack)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Run on PR and on main pushes; skip on docs-only changes (best-effort).
     if: >
       github.event_name == 'pull_request' ||
