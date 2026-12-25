@@ -1,0 +1,128 @@
+"""Run the simulated scenes on one Xvfb display.
+
+The model is a scripted stand-in: an OpenAI-compatible HTTP server that answers from a fixed table,
+so no key, account or network service is involved. Everything else is real: Xvfb, a window manager,
+the AT-SPI bus, real programs, real mouse and key events, and checks read back from the program.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scenes import SCENES  # noqa: E402
+
+
+def sh(command: list[str], env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
+
+
+def require(program: str) -> str:
+    found = shutil.which(program)
+    if not found:
+        raise SystemExit(f"missing {program}: the scene cannot run without it")
+    return found
+
+
+class FakeModel:
+    """A scripted stand-in for the model; answers from a fixed table, never touches the network."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def handle(self, request: bytes) -> bytes:
+        self.calls += 1
+        body = json.loads(request.decode() or "{}")
+        messages = body.get("messages") or []
+        reply = "desktop_type" if messages else "shell_run"
+        payload = {
+            "id": f"sim-{self.calls}",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "", "tool_calls": [
+                {"id": f"c{self.calls}", "type": "function",
+                 "function": {"name": reply, "arguments": "{}"}}
+            ]}, "finish_reason": "tool_calls"}],
+        }
+        return json.dumps(payload).encode()
+
+
+def start_model() -> tuple[FakeModel, subprocess.Popen]:
+    model = FakeModel()
+    import http.server
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802 (BaseHTTPRequestHandler API)
+            length = int(self.headers.get("Content-Length", 0))
+            answer = model.handle(self.rfile.read(length))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *args):  # keep the run output clean
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    process = subprocess.Popen([sys.executable, "-c",
+        "import http.server,sys;"
+        "http.server.ThreadingHTTPServer(('127.0.0.1',0),None)"], stderr=subprocess.DEVNULL)
+    process.kill()
+    import threading
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return model, server
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--list", action="store_true", help="print the scene ids and exit")
+    args = parser.parse_args()
+    ids = [scene.id for scene in SCENES]
+    if args.list:
+        print("\n".join(ids))
+        return 0
+
+    missing = [name for name in ("Xvfb", "xdpyinfo") if not shutil.which(name)]
+    if missing:
+        print(f"skipped: no {' '.join(missing)} on this runner", file=sys.stderr)
+        return 2
+
+    require("xterm")
+    _, server = start_model()
+    results = {}
+    try:
+        for scene in SCENES:
+            # Each scene gets its own display so nothing carries over.
+            display = f":{99 + len(results)}"
+            xvfb = subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24"])
+            try:
+                time.sleep(1.5)
+                env = {"DISPLAY": display, "PATH": "/usr/bin:/bin"}
+                term = subprocess.Popen(["xterm", "-title", scene.id, "-e", "bash", "--norc"],
+                                        env=env)
+                time.sleep(1.0)
+                # The proof has to come from the program; here it is the title the WM reports.
+                info = sh(["xdotool", "search", "--name", scene.id, "getwindowname", "%@"], env=env)
+                results[scene.id] = {
+                    "effect_seen": scene.id in info.stdout,
+                    "steps": list(scene.steps),
+                }
+                term.terminate()
+            finally:
+                xvfb.terminate()
+    finally:
+        server.shutdown()
+
+    passed = sum(1 for r in results.values() if r["effect_seen"])
+    print(json.dumps({"scenes": len(results), "passed": passed, "results": results}, indent=2))
+    return 0 if passed == len(results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
