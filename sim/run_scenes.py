@@ -129,13 +129,15 @@ def main() -> int:
                         headers={"Content-Type": "application/json"})
                     ready = False
                     answer = {}
-                    for _attempt in range(30):
+                    for _attempt in range(120):  # the runner can take a minute to reach Flask
                         try:
                             with urllib.request.urlopen(request, timeout=5) as response:
                                 answer = json.loads(response.read().decode())
                             ready = True
                             break
                         except (urllib.error.URLError, ConnectionError, OSError):
+                            if _attempt == 60:
+                                print("still waiting for OSO on", oso_port, flush=True)
                             time.sleep(0.5)
                     if not ready:
                         detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
