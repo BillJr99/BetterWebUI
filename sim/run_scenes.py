@@ -111,7 +111,9 @@ def main() -> int:
                 time.sleep(1.5)
                 log = open("/tmp/oso-%s.log" % oso_port, "w")
                 oso = subprocess.Popen(
-                    [sys.executable, "main.py", "--port", oso_port],
+                    # inspect mode runs only the web inspector; mcp mode would take the main thread.
+                    [sys.executable, "main.py", "--mode", "inspect", "--host", "127.0.0.1",
+                     "--port", oso_port],
                     cwd=str(ROOT / "OSScreenObserver"),
                     env={"DISPLAY": display, "PATH": "/usr/bin:/bin"},
                     stdout=log, stderr=log)
