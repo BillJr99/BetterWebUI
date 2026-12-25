@@ -16,7 +16,10 @@ fail() { echo "  ✗ $*" >&2; exit 1; }
 # Every /api/ route needs the key or the browser's session cookie (contract K).
 # Sign in once, then send the cookie and the server's own Origin on every call.
 
-COOKIE_JAR="${BWUI_SMOKE_COOKIES:-${TMPDIR:-/tmp}/bwui-smoke-cookies.txt}"
+# The jar holds a session cookie, so it is owner-only and removed at exit.
+COOKIE_JAR="${BWUI_SMOKE_COOKIES:-$(mktemp "${TMPDIR:-/tmp}/bwui-smoke-cookies.XXXXXX")}"
+chmod 600 "$COOKIE_JAR" 2>/dev/null || true
+trap 'rm -f -- "$COOKIE_JAR"' EXIT INT TERM
 # The Origin must be this server's own, or the cookie is refused.
 
 ORIGIN="${BWUI_SMOKE_ORIGIN:-$BASE}"

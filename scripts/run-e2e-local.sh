@@ -30,6 +30,7 @@ err()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "  $*"; }
 
 cleanup() {
+    rm -f -- "$COOKIE_JAR" 2>/dev/null || true
     echo ""
     echo "=== Stopping services ==="
     for pid in "${PIDS[@]:-}"; do
@@ -37,6 +38,13 @@ cleanup() {
     done
     wait 2>/dev/null || true
     echo "Done."
+}
+# The session cookie is a credential: keep the jar owner-only and drop it at
+# exit. mktemp gives a name that does not exist yet, so no stale file can be
+# read into a credential store first.
+cookie_jar() {
+    COOKIE_JAR="$(mktemp "${TMPDIR:-/tmp}/bwui-cookies.XXXXXX")"
+    chmod 600 "$COOKIE_JAR" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -59,9 +67,10 @@ wait_for() {
                 "$origin/api/session/code" \
                 | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
             if [[ -n "$code" ]]; then
-                curl -sf -c "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" -X POST "$origin/api/session/redeem" \
+                cookie_jar
+                curl -sf -c "$COOKIE_JAR" -X POST "$origin/api/session/redeem" \
                     -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" >/dev/null 2>&1 || true
-                args=(-b "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" -H "Origin: $origin")
+                args=(-b "$COOKIE_JAR" -H "Origin: $origin")
             fi
         fi
     fi
@@ -210,7 +219,7 @@ PIDS+=($!)
 KEY_FILE="$REPO_ROOT/local-keys/service.key"
 mkdir -p "$(dirname "$KEY_FILE")"
 if [ ! -f "$KEY_FILE" ]; then
-    "$REPO_ROOT/.venv/bin/python" scripts/generate_service_key.py --path "$KEY_FILE" \
+    "$REPO_ROOT/.venv/bin/python" scripts/generate_service_key.py --root "$REPO_ROOT" \
         || err "Could not create the service key"
 fi
 (
@@ -241,7 +250,8 @@ CONFIG_PAYLOAD="{\"base_url\":\"$OPENWEBUI_URL\",\"api_key\":\"$OPENWEBUI_API_KE
 [[ -n "$DEFAULT_MODEL" ]] && CONFIG_PAYLOAD+=",\"default_model\":\"$DEFAULT_MODEL\""
 CONFIG_PAYLOAD+="}"
 
-curl -sf -b "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" \
+cookie_jar
+curl -sf -b "$COOKIE_JAR" \
     -H "Origin: http://localhost:$BWUI_PORT" \
     -X POST "http://localhost:$BWUI_PORT/api/config" \
     -H "Content-Type: application/json" \

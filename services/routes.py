@@ -35,6 +35,40 @@ def _unreachable(name: str, exc: Exception) -> HTTPException:
     )
 
 
+_LIVE_READERS: dict[str, object] = {}
+
+
+def follow_task(task_id: str) -> None:
+    """Start one background reader for a task that this process started.
+
+    A task begun in the chat path returns before its stream does; without a
+    reader nothing records its steps or its waiting approval, so the panel would
+    show an empty box while AutoGUI refused the step. One reader per task id,
+    and a new task replaces an old reader under the same id.
+    """
+    import asyncio
+
+    task_id = str(task_id)
+    existing = _LIVE_READERS.get(task_id)
+    if existing is not None:
+        # Already following it: a second reader would race on live_tasks.
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    client = get_autogui_client()
+    task = loop.create_task(_await_with_live_steps(client, task_id))
+    _LIVE_READERS[task_id] = task
+
+    def _finish(done: object) -> None:
+        # Drop only if this task still owns the slot, so a replacement survives.
+        if _LIVE_READERS.get(task_id) is done:
+            _LIVE_READERS.pop(task_id, None)
+
+    task.add_done_callback(_finish)
+
+
 async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
     """Wait for an AutoGUI task while recording its step and waiting approval.
 
@@ -47,15 +81,25 @@ async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
 
     import httpx as _httpx
 
-    entry = session.live_tasks.get(task_id)
-    entry.setdefault("status", "running")
+    session.live_tasks.set(task_id, status="running")
     events: list[dict] = []
     try:
         async for line in client.stream_task(task_id):
-            if not line.startswith("data: "):
+            # The generator yields the parsed JSON object (its own json.loads of
+            # each `data:` line). Accept that first; also accept a raw SSE line,
+            # in case another sibling frames its own output.
+            if isinstance(line, (bytes, bytearray)):
+                line = bytes(line).decode("utf-8", "replace")
+            text = line.strip() if isinstance(line, str) else ""
+            payload_text = None
+            if text.startswith("data:"):
+                payload_text = text.split(":", 1)[1].strip()
+            elif text:
+                payload_text = text
+            if not payload_text:
                 continue
             try:
-                data = _json.loads(line[6:])
+                data = _json.loads(payload_text)
             except ValueError:
                 continue
             if not isinstance(data, dict):
@@ -90,6 +134,12 @@ async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
                     step=str(data.get("content") or kind)[:300],
                 )
             elif kind in (
+                # Every kind agent/events.py declares and agent/loop.py and
+                # agent/dispatch.py actually emit (checked against AutoGUI at
+                # its current head). `shell_stdout` is a tool's output line.
+                "recovery_probe",
+                "text_delta",
+                "shell_stdout",
                 "step_start",
                 "step_done",
                 "tool_call",
@@ -109,9 +159,9 @@ async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
                 "text",
                 "notice",
             ):
-                text = data.get("content")
-                if text:
-                    session.live_tasks.set(task_id, step=str(text)[:300])
+                content = data.get("content")
+                if content:
+                    session.live_tasks.set(task_id, step=str(content)[:300])
             elif kind == "done":
                 # The stream's done frame means AutoGUI reached an end. When it
                 # is waiting on a person, that end is a refusal: the panel must

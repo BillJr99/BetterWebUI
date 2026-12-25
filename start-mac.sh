@@ -165,7 +165,7 @@ OW_PROVIDER="${LLM_PROVIDER:-openwebui}"
 KEY_DIR="$REPO_ROOT/local-keys"
 KEY_FILE="$KEY_DIR/service.key"
 if [ ! -f "$KEY_FILE" ]; then
-    "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --path "$KEY_FILE"
+    "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --root "$REPO_ROOT"
 fi
 export GUI_SERVICE_KEY_FILE="$KEY_FILE"
 

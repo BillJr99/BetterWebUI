@@ -105,7 +105,7 @@ REM it launches. The key is never printed.
 <longcat_arg_value>
 set KEY_FILE=%~dp0local-keys\service.key
 if not exist "%KEY_FILE%" (
-    python "%~dp0scripts\generate_service_key.py" --path "%KEY_FILE%"
+    python "%~dp0scripts\generate_service_key.py" --root "%~dp0.."
 )
 REM Windows has no chmod. Best effort: give the current user only, and warn
 REM rather than fail when icacls is unavailable (the README says the same).

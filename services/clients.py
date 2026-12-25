@@ -20,10 +20,17 @@ def service_headers() -> dict[str, str]:
 
 
 class ServiceClient:
+    #: Which siblings accept this server's own service key. AutoGUI and
+    #: OSScreenObserver implement the gate; CognitiveLoopKernel does not, so its
+    #: requests must go out with no credential at all rather than leak ours to it.
+    SENDS_SERVICE_KEY = False
+
     def __init__(self, endpoint: ServiceEndpoint):
         self._ep = endpoint
 
     def _headers(self) -> dict[str, str]:
+        if not self.SENDS_SERVICE_KEY:
+            return {}
         try:
             return service_headers()
         except ServiceKeyError:
@@ -88,6 +95,8 @@ class CLKClient(ServiceClient):
 
 
 class AutoGUIClient(ServiceClient):
+    SENDS_SERVICE_KEY = True
+
     async def list_tools(self) -> dict:
         async with self._client() as c:
             r = await c.get("/api/tools")
@@ -206,6 +215,8 @@ class AutoGUIClient(ServiceClient):
 
 
 class OSSOClient(ServiceClient):
+    SENDS_SERVICE_KEY = True
+
     async def windows(self) -> dict:
         async with self._client() as c:
             r = await c.get("/api/windows")

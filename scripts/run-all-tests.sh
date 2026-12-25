@@ -93,6 +93,7 @@ err()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "  $*"; }
 
 cleanup() {
+    rm -f -- "$COOKIE_JAR" 2>/dev/null || true
     echo ""
     echo "=== Stopping services started by this run ==="
     for pid in "${PIDS[@]:-}"; do
@@ -107,6 +108,13 @@ cleanup() {
                 2>/dev/null || true
         fi
     fi
+}
+# The session cookie is a credential: keep the jar owner-only and drop it at
+# exit. mktemp gives a name that does not exist yet, so no stale file can be
+# read into a credential store first.
+cookie_jar() {
+    COOKIE_JAR="$(mktemp "${TMPDIR:-/tmp}/bwui-cookies.XXXXXX")"
+    chmod 600 "$COOKIE_JAR" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -127,9 +135,10 @@ wait_for() {
             "$origin/api/session/code" \
             | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
         if [[ -n "$code" ]]; then
-            curl -sf -c "${TMPDIR:-/tmp}/bwui-wait-cookies.txt" -X POST "$origin/api/session/redeem" \
+            cookie_jar
+            curl -sf -c "$COOKIE_JAR" -X POST "$origin/api/session/redeem" \
                 -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" >/dev/null 2>&1 || true
-            args=(-b "${TMPDIR:-/tmp}/bwui-wait-cookies.txt" -H "Origin: $origin")
+            args=(-b "$COOKIE_JAR" -H "Origin: $origin")
         fi
     fi
     for ((i=0; i<max; i++)); do
@@ -263,7 +272,7 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
     # Playwright stage below, which signs in with it.
     KEY_FILE="$REPO_ROOT/local-keys/service.key"
     if [ ! -f "$KEY_FILE" ]; then
-        "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --path "$KEY_FILE" \
+        "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --root "$REPO_ROOT" \
             || err "Could not create the service key"
     fi
     GUI_SERVICE_KEY="$(cat "$KEY_FILE")"
@@ -371,11 +380,12 @@ if [[ -n "${GUI_SERVICE_KEY:-}" ]]; then
         "http://localhost:$BWUI_PORT/api/session/code" \
         | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") \
         || err "Could not get a sign-in code from BetterWebUI"
-    curl -sf -c "${TMPDIR:-/tmp}/bwui-runall-cookies.txt" \
+    cookie_jar
+    curl -sf -c "$COOKIE_JAR" \
         -X POST "http://localhost:$BWUI_PORT/api/session/redeem" \
         -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}" >/dev/null \
         || err "Could not redeem the sign-in code"
-    BWUI_AUTH=(-b "${TMPDIR:-/tmp}/bwui-runall-cookies.txt" -H "Origin: $BWUI_ORIGIN")
+    BWUI_AUTH=(-b "$COOKIE_JAR" -H "Origin: $BWUI_ORIGIN")
 fi
 curl -sf "${BWUI_AUTH[@]}" -X POST "http://localhost:$BWUI_PORT/api/config" \
     -H "Content-Type: application/json" \

@@ -35,10 +35,10 @@ KEY_FILE_NAME = "service.key"
 KEY_HEADER = "X-Service-Key"
 #: Sibling repositories whose own key file may be reused, nearest first.
 PEER_KEY_DIRS = ("OSScreenObserver", "AutoGUI")
-#: Only the loopback names are accepted without an explicit allow list.
-#: ``testclient`` and ``testserver`` are FastAPI's TestClient defaults, not a
-#: real deployment; the client fixture sends them so the gate can be tested.
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient", "testserver"})
+#: Only the loopback names are accepted without an explicit allow list. A test
+#: that wants its own Host name through the gate sets BETTERWEBUI_ALLOWED_HOSTS;
+#: no test-only spelling is allowed by default.
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 _env_key: Optional[str] = None
 _file_key: Optional[str] = None
@@ -239,8 +239,7 @@ def split_host(host: str) -> str:
     A bracketed IPv6 literal (``[::1]:8765``) is the one form where a plain
     ``split(":")`` is wrong: it would return ``"["``. One helper, used by the
     middleware, the redeem route and the panel routes, so the three cannot
-    drift. ``testclient``/``testserver`` are FastAPI's TestClient defaults and
-    are in the loopback allow list.
+    drift.
     """
     name = (host or "").strip().lower()
     if name.startswith("["):

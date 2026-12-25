@@ -10,8 +10,14 @@ are stubbed out so tests run fully offline.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
+
+# TestClient's default Host is `testserver`. The gate allows only loopback names,
+# so the test run declares it rather than the allow list carrying a test-only
+# spelling by default.
+os.environ.setdefault("BETTERWEBUI_ALLOWED_HOSTS", "testserver")
 from unittest.mock import AsyncMock, patch
 
 import pytest

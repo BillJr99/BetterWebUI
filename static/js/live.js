@@ -16,6 +16,9 @@ let pollTimer = null;
 let taskId = null;
 let lastApprovalId = null;
 
+/** Where the followed task id survives a reload. One tab, one pane. */
+const TASK_KEY = "bwui.liveTask";
+
 function el(id) {
   return document.getElementById(id);
 }
@@ -41,6 +44,12 @@ function setControlsEnabled(on) {
 export function setLiveTask(id) {
   taskId = id || null;
   lastApprovalId = null;
+  try {
+    if (taskId) sessionStorage.setItem(TASK_KEY, taskId);
+    else sessionStorage.removeItem(TASK_KEY);
+  } catch {
+    // A blocked storage cannot hide the pane; following still works this tab.
+  }
   if (!id) {
     stopPolling();
     renderIdle();
@@ -92,7 +101,13 @@ async function refresh() {
   let data;
   try {
     data = await api(`/api/services/autogui/task/${encodeURIComponent(taskId)}/live`);
-  } catch (_) {
+  } catch (err) {
+    // A restored id whose task is gone must not leave the pane looking empty
+    // while still claiming to follow it: fall back to idle and stop following.
+    if (err && err.status === 404) {
+      setLiveTask(null);
+      return;
+    }
     return;
   }
   show("live-empty", false);
@@ -180,23 +195,30 @@ function wire() {
     lastApprovalId = null;
     await refresh();
   });
-  el("live-pause")?.addEventListener("click", async () => {
-    if (await post("/pause")) setText("live-status", "paused");
-  });
-  el("live-resume")?.addEventListener("click", async () => {
-    if (await post("/resume")) setText("live-status", "running");
-  });
-  el("live-stop")?.addEventListener("click", async () => {
-    if (await post("/stop")) setText("live-status", "stopped");
-  });
+  // A control's answer is checked with accepted(), not truthiness: a refusal is
+  // {"ok":false}, which is truthy, so `if (await post(...))` would have shown
+  // "paused" after AutoGUI said no.
+  const send = async (path, body, onOk) => {
+    const result = await post(path, body);
+    if (!accepted(result)) {
+      setMessage((result && result.error) || "AutoGUI refused that change.");
+      await refresh();
+      return;
+    }
+    onOk();
+  };
+
+  el("live-pause")?.addEventListener("click", () => send("/pause", {}, () => setText("live-status", "paused")));
+  el("live-resume")?.addEventListener("click", () => send("/resume", {}, () => setText("live-status", "running")));
+  el("live-stop")?.addEventListener("click", () => send("/stop", {}, () => setText("live-status", "stopped")));
   el("live-redirect-send")?.addEventListener("click", async () => {
     const input = el("live-redirect-text");
     const text = input ? input.value.trim() : "";
     if (!text) return;
-    if (await post("/redirect", { text })) {
+    await send("/redirect", { text }, () => {
       if (input) input.value = "";
       setMessage("");
-    }
+    });
   });
 }
 
@@ -214,4 +236,14 @@ export function setLivePaneVisible(on) {
 
 export function initLivePanel() {
   wire();
+  // A reload loses the module's memory, so a running task would otherwise sit in
+  // an empty pane. The id is kept per tab; a task that is gone answers 404 and
+  // the pane falls back to idle on its own.
+  let saved = null;
+  try {
+    saved = sessionStorage.getItem(TASK_KEY);
+  } catch {
+    return;
+  }
+  if (saved) setLiveTask(saved);
 }

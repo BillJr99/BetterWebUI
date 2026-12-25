@@ -923,6 +923,11 @@ async def execute_tool(
         from services import session
 
         session.live_tasks.set(str(task_id), status="running", step=None, approval=None)
+        # One reader per task: without it nothing records this task's steps or
+        # its waiting approval, and the panel would show an empty box.
+        from services.routes import follow_task
+
+        follow_task(str(task_id))
         await send_event("tool_running", {"tool": "autogui_task", "command": summary, "task_id": str(task_id)})
         return result
 
