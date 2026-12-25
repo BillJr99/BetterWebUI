@@ -154,6 +154,9 @@ def main() -> int:
                         break
                     except Exception:
                         time.sleep(0.5)
+                else:
+                    print("BetterWebUI did not start; its log:", flush=True)
+                    print(Path("/tmp/bwu-%s.log" % display.lstrip(":")).read_text()[-800:], flush=True)
                 route = scene.reach.split(" ", 1)[1]
                 try:
                     reply = urllib.request.urlopen(f"http://127.0.0.1:{bwu_port}{route}", timeout=10)
