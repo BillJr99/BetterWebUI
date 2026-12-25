@@ -119,10 +119,15 @@ def main() -> int:
             xvfb = subprocess.Popen(
                 [shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24", "-auth", str(xauth)],
                 env={**bus_env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A throwaway CI display has no secrets in it: let any local client connect, and give
+            # python-xlib the authority file it insists on reading.
             time.sleep(1.0)
-            subprocess.run(["xauth", "-f", str(xauth), "add", display, ".", "mit-magic-cookie-1"],
+            cookie = os.urandom(16).hex()
+            subprocess.run(["xauth", "-f", str(xauth), "add", display, ".", cookie],
                            capture_output=True, timeout=20,
                            env={"HOME": str(home), "DISPLAY": display})
+            if not xauth.exists() or xauth.stat().st_size == 0:
+                raise SystemExit("could not write %s for display %s" % (xauth, display))
             bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30,
                                  env={**bus_env, "DISPLAY": display})
             if bus.returncode == 0:
