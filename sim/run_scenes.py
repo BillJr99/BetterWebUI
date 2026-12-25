@@ -159,9 +159,22 @@ def main() -> int:
                 # The proof has to come from the program; here it is the title the WM reports.
                 # Every other scene posts its own route and reads the reply a real OSO gives.
                 verb, route = scene.reach.split(" ", 1)
+                # Element routes need a real element: resolve one from the live tree first.
+                element = None
+                if route in ("/api/action", "/api/hover", "/api/drag", "/api/wait_for"):
+                    probe = urllib.request.Request(
+                        f"http://127.0.0.1:{oso_port}/api/find_element?role=terminal",
+                        headers={"Content-Type": "application/json"})
+                    try:
+                        with urllib.request.urlopen(probe, timeout=10) as response:
+                            found = json.loads(response.read().decode())
+                        element = found.get("data") or found.get("element")
+                    except Exception:
+                        element = None
                 # GET routes take no body; the action console takes an empty argument set.
                 # POST routes that act on an element need the element key; the others take empty.
-                payload = {"element": {"role": "terminal", "name": scene.id}} if "observe" in route else {}
+                element_routes = ("/api/action", "/api/hover", "/api/drag", "/api/wait_for")
+                payload = {"element": element} if (route in element_routes and element) else {}
                 data = None if verb == "GET" else json.dumps(payload).encode()
                 request = urllib.request.Request(
                     f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
