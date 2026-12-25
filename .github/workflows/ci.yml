@@ -88,7 +88,9 @@ jobs:
                -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}"
 
       - name: Health check
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/healthz | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" \
+            http://127.0.0.1:8765/api/healthz | python3 -m json.tool
 
       - name: Verify index.html served
         run: |
@@ -112,28 +114,36 @@ jobs:
           done
 
       - name: Config API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/config | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/config | python3 -m json.tool
 
       - name: Skills API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/skills | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/skills | python3 -m json.tool
 
       - name: Workspaces API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/workspaces | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/workspaces | python3 -m json.tool
 
       - name: Onboarding templates API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/onboarding/templates | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/onboarding/templates | python3 -m json.tool
 
       - name: Lint API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/lint | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/lint | python3 -m json.tool
 
       - name: Branding API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/branding | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/branding | python3 -m json.tool
 
       - name: Conversations API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/conversations | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/conversations | python3 -m json.tool
 
       - name: Conversation search API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" "http://127.0.0.1:8765/api/conversations/search?q=test" | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" "http://127.0.0.1:8765/api/conversations/search?q=test" | python3 -m json.tool
 
       - name: Session trust API responds
         run: |
@@ -144,13 +154,16 @@ jobs:
           curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/session/trust | python3 -m json.tool
 
       - name: MCP registry API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/mcp/registry | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/mcp/registry | python3 -m json.tool
 
       - name: CLI registry API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/cli/registry | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/cli/registry | python3 -m json.tool
 
       - name: System prompts API responds
-        run: curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/system-prompts | python3 -m json.tool
+        run: |
+          curl -sf -b /tmp/bwui-cookies.txt -H "Origin: http://127.0.0.1:8765" http://127.0.0.1:8765/api/system-prompts | python3 -m json.tool
 
       - name: Full skill CRUD smoke test
         run: |
