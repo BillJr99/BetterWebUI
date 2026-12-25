@@ -160,6 +160,9 @@ def main() -> int:
                     answer = {"ok": reply.status < 400, "status": reply.status}
                 except urllib.error.HTTPError as error:
                     answer = {"ok": error.code < 500, "status": error.code}
+                except (urllib.error.URLError, ConnectionError, OSError) as error:
+                    print("no effect:", scene.id, route, type(error).__name__, flush=True)
+                    answer = {"ok": False, "error": type(error).__name__}
                 seen = bool(answer) and answer.get("ok") is True
                 results[scene.id] = {"effect_seen": seen, "steps": list(scene.steps)}
                 continue
