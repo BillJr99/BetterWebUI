@@ -152,10 +152,19 @@ def main() -> int:
                 text = json.dumps(answer)
                 seen = bool(text.strip()) and '"ok": true' in text.replace(" ", "") or answer.get("success") is True
                 shot = ROOT / "frames" / f"{len(frames):02d}-{scene.id}.png"
-                capture = sh(["xwd", "-root", "-display", display, "-out", str(shot)], env={"DISPLAY": display})
-                if capture.returncode != 0:
+                # A frame is evidence of what the run saw; a failed capture is reported, not fatal.
+                shot = ROOT / "frames" / ("%02d-%s.png" % (len(frames), scene.id))
+                try:
+                    capture = subprocess.run(["xwd", "-root", "-silent"], capture_output=True,
+                                             timeout=30, env={"DISPLAY": display, "PATH": "/usr/bin:/bin"})
+                    if capture.returncode == 0 and capture.stdout:
+                        convert = subprocess.run(["convert", "xwd:-", str(shot)], input=capture.stdout,
+                                                 capture_output=True, timeout=30)
+                        if convert.returncode != 0 or not shot.exists():
+                            shot.write_bytes(b"")
+                except (OSError, subprocess.TimeoutExpired):
                     shot.write_bytes(b"")
-                frames.append({"scene": scene.id, "route": route,
+                frames.append({"scene": scene.id, "route": route, "ok": seen,
                                "shot": shot.name if shot.exists() else None})
                 results[scene.id] = {
                     "effect_seen": seen,
