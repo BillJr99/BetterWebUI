@@ -75,8 +75,10 @@ const test = baseTest.extend<{ request: APIRequestContext }>({
         }
         return (await r.json()).code ?? '';
       });
+      // storageState carries the cookie's own origin; addCookies needs either a
+      // url or a domain, and an origin that does not match is rejected.
       if (cookie) {
-        await context.addCookies([{ ...cookie, url: BWUI_URL }]);
+        await context.addCookies([cookie]);
       }
     } finally {
       await probe.dispose();
