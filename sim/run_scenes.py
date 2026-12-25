@@ -127,7 +127,9 @@ def main() -> int:
                 parts = scene.reach.split(" ", 2)
                 verb, route = parts[1], parts[2]
                 # GET routes take no body; the action console takes an empty argument set.
-                data = None if verb == "GET" else b"{}"
+                # POST routes that act on an element need the element key; the others take empty.
+                payload = {"element": {"role": "terminal", "name": scene.id}} if "observe" in route else {}
+                data = None if verb == "GET" else json.dumps(payload).encode()
                 request = urllib.request.Request(
                     f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
                     headers={"Content-Type": "application/json"})

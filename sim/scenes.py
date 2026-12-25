@@ -22,9 +22,11 @@ class Scene:
 
 # One scene per OSO tool, each naming the route it really posts to. The route names come from
 # OSScreenObserver/web_inspector/views.py, not from a guess.
+# Method and route come from OSScreenObserver/web_inspector/views.py, where the inspector declares
+# each one; a GET-only route returns 405 when posted to.
 OSO_TOOL_ROUTES: tuple[tuple[str, str, str, str], ...] = (
     ("get_screenshot", "GET", "/api/screenshot", "a PNG of the display"),
-    ("snapshot", "GET", "/api/snapshot", "the element tree JSON"),
+    ("snapshot", "POST", "/api/snapshot", "the element tree JSON"),
     ("list_windows", "GET", "/api/windows", "a window list that includes xterm"),
     ("observe_window", "GET", "/api/structure", "the structure of the focused window"),
     ("get_window_structure", "GET", "/api/structure", "the same structure again"),
@@ -38,8 +40,8 @@ OSO_TOOL_ROUTES: tuple[tuple[str, str, str, str], ...] = (
     ("double_click_element", "POST", "/api/action", "a double click lands"),
     ("drag", "POST", "/api/drag", "the drag changes a window position"),
     ("scroll", "POST", "/api/action", "the scroll reaches the window"),
-    ("type_text", "POST", "/api/action", "typed characters reach the buffer"),
-    ("press_key", "POST", "/api/action", "the key reaches the buffer"),
+    ("type_text", "POST", "/api/type_and_observe", "typed characters reach the buffer"),
+    ("press_key", "POST", "/api/key_and_observe", "the key reaches the buffer"),
     ("wait_for", "POST", "/api/wait_for", "the wait resolves to the window state"),
 )
 
