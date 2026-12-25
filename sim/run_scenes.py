@@ -189,7 +189,14 @@ def main() -> int:
                     request = urllib.request.Request(
                         f"http://127.0.0.1:{oso_port}{route}", data=json.dumps(payload).encode(),
                         method="POST", headers={"Content-Type": "application/json"})
+                # Probe the cheap health route until the process is serving, then make the real call.
                 ready = False
+                for _warm in range(240):
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{oso_port}/api/healthz", timeout=5).read()
+                        break
+                    except Exception:
+                        time.sleep(0.5)
                 answer = {}
                 # A reply at all means the program is serving; a 4xx/5xx is a real result to report,
                 # not a reason to keep waiting.
