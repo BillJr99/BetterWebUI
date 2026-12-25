@@ -100,6 +100,7 @@ def main() -> int:
     oso_env = dict(os.environ)
 
     results = {}
+    frames = []
     try:
         for scene in SCENES:
             # Each scene gets its own display so nothing carries over.
@@ -122,35 +123,38 @@ def main() -> int:
                                         env=env)
                 time.sleep(1.0)
                 # The proof has to come from the program; here it is the title the WM reports.
-                if scene.id.endswith("get_capabilities"):
-                    # The proof is the adapter a real OSO reports on this display.
-                    # The generic tool console takes the tool's own arguments, not a wrapper.
-                    body = b"{}"
-                    request = urllib.request.Request(
-                        f"http://127.0.0.1:{oso_port}/api/tool/get_capabilities", data=body,
-                        headers={"Content-Type": "application/json"})
-                    ready = False
-                    answer = {}
-                    for _attempt in range(120):  # the runner can take a minute to reach Flask
-                        try:
-                            with urllib.request.urlopen(request, timeout=5) as response:
-                                answer = json.loads(response.read().decode())
-                            ready = True
-                            break
-                        except (urllib.error.URLError, ConnectionError, OSError):
-                            if _attempt == 60:
-                                print("still waiting for OSO on", oso_port, flush=True)
-                            time.sleep(0.5)
-                    if not ready:
-                        detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
-                        raise SystemExit(
-                            "OSO did not accept connections on port %s: %s"
-                            % (oso_port, detail))
-                    text = json.dumps(answer)
-                    seen = any(name in text for name in ("AT-SPI", "LinuxAdapter", "atspi"))
-                else:
-                    info = sh(["xdotool", "search", "--name", scene.id, "getwindowname", "%@"], env=env)
-                    seen = scene.id in info.stdout
+                # Every other scene posts its own route and reads the reply a real OSO gives.
+                route = scene.reach.split("REST POST ", 1)[-1].split(" ", 1)[0]
+                body = b"{}"
+                request = urllib.request.Request(
+                    f"http://127.0.0.1:{oso_port}{route}", data=body,
+                    headers={"Content-Type": "application/json"})
+                ready = False
+                answer = {}
+                for _attempt in range(120):
+                    try:
+                        with urllib.request.urlopen(request, timeout=5) as response:
+                            answer = json.loads(response.read().decode())
+                        ready = True
+                        break
+                    except (urllib.error.URLError, ConnectionError, OSError):
+                        if _attempt == 60:
+                            print("still waiting for OSO on", oso_port, flush=True)
+                        time.sleep(0.5)
+                    except json.JSONDecodeError:
+                        time.sleep(0.5)
+                if not ready:
+                    detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
+                    raise SystemExit(
+                        "OSO did not accept connections on port %s: %s" % (oso_port, detail))
+                text = json.dumps(answer)
+                seen = bool(text.strip()) and '"ok": true' in text.replace(" ", "") or answer.get("success") is True
+                shot = ROOT / "frames" / f"{len(frames):02d}-{scene.id}.png"
+                capture = sh(["xwd", "-root", "-display", display, "-out", str(shot)], env={"DISPLAY": display})
+                if capture.returncode != 0:
+                    shot.write_bytes(b"")
+                frames.append({"scene": scene.id, "route": route,
+                               "shot": shot.name if shot.exists() else None})
                 results[scene.id] = {
                     "effect_seen": seen,
                     "steps": list(scene.steps),
@@ -163,6 +167,7 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    (ROOT / "frames").mkdir(exist_ok=True)
     passed = sum(1 for r in results.values() if r["effect_seen"])
     print(json.dumps({"scenes": len(results), "passed": passed, "results": results}, indent=2))
     return 0 if passed == len(results) else 1

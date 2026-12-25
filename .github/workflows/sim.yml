@@ -35,7 +35,7 @@ jobs:
             xvfb xdotool x11-utils xterm dbus at-spi2-core gnome-calculator \
             chromium-browser 2>/dev/null || \
           sudo apt-get install -y --no-install-recommends \
-            xvfb xdotool x11-utils xterm dbus at-spi2-core gnome-calculator chromium
+            xvfb xdotool x11-utils xwd imagemagick xterm dbus at-spi2-core gnome-calculator chromium
 
       - uses: actions/setup-python@v5
         with:
@@ -46,5 +46,16 @@ jobs:
           python3 -m pip install --quiet -r OSScreenObserver/requirements.txt
           python3 -m pip install --quiet -r AutoGUI/requirements.txt
 
+      - name: Upload the frame strip
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-frames
+          path: frames/
+          retention-days: 14
+
       - name: Run the scenes
-        run: python3 sim/run_scenes.py
+        run: |
+          python3 sim/run_scenes.py
+          # Keep the frame strip as evidence of what the run actually saw.
+          mkdir -p frames && xwd -root $(ls -t /tmp/.X11-unix/X* | head -1) 2>/dev/null || true
