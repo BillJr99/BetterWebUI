@@ -985,9 +985,9 @@ async def execute_tool(
 
 def _resolve_project_root(workspace: Optional[dict]) -> str:
     """Resolve a workspace's project root, restricting it to live under
-    WORKSPACE_DIR. This prevents an unauthenticated caller (via /api/workspaces)
-    from pointing a workspace at '/' or another sensitive directory and using
-    the project file APIs to browse the host filesystem."""
+    WORKSPACE_DIR. This keeps a caller holding the service key from pointing a
+    workspace at '/' or another sensitive directory through /api/workspaces and
+    browsing the host filesystem with the project file APIs."""
     root, _clamped = _resolve_project_root_info(workspace)
     return root
 

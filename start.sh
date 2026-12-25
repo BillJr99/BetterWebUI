@@ -101,6 +101,17 @@ OW_KEY="$OPENWEBUI_API_KEY"
 OW_MODEL="${OPENWEBUI_MODEL:-}"
 OW_PROVIDER="${LLM_PROVIDER:-openwebui}"
 
+# Service key (contract K): BetterWebUI creates its own at first start and hands
+# it to the services it launches. The key is never printed.
+KEY_DIR="$REPO_ROOT/local-keys"
+KEY_FILE="$KEY_DIR/service.key"
+mkdir -p "$KEY_DIR"
+if [ ! -f "$KEY_FILE" ]; then
+    python3 -c 'import secrets,sys; open(sys.argv[1],"w").write(secrets.token_urlsafe(32)+"\n")' "$KEY_FILE"
+    chmod 600 "$KEY_FILE"
+fi
+export GUI_SERVICE_KEY_FILE="$KEY_FILE"
+
 # ── CognitiveLoopKernel ───────────────────────────────────────────────────────
 if is_up "http://localhost:$CLK_PORT/api/healthz"; then
     echo "CognitiveLoopKernel already running on port $CLK_PORT — skipping."
@@ -115,6 +126,7 @@ else
         CLK_OPENWEBUI_ENDPOINT="$OW_URL" \
         CLK_OPENWEBUI_API_KEY="$OW_KEY" \
         CLK_OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$CLK_DIR/.venv/bin/python" -m clk_harness.api
     ) &
     STARTED_PIDS+=("$!")
@@ -132,6 +144,7 @@ else
         OPENWEBUI_BASE_URL="$OW_URL" \
         OPENWEBUI_API_KEY="$OW_KEY" \
         OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$AUTOGUI_DIR/.venv/bin/python" api.py
     ) &
     STARTED_PIDS+=("$!")
@@ -149,6 +162,7 @@ else
         CLK_OPENWEBUI_ENDPOINT="$OW_URL" \
         CLK_OPENWEBUI_API_KEY="$OW_KEY" \
         CLK_OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$OSSO_DIR/.venv/bin/python" main.py
     ) &
     STARTED_PIDS+=("$!")

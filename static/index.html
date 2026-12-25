@@ -87,7 +87,8 @@
           <div><dt><kbd>G</kbd> <kbd>X</kbd></dt><dd>Jump to Settings tab</dd></div>
           <div><dt><kbd>N</kbd></dt><dd>New chat</dd></div>
           <div><dt><kbd>P</kbd></dt><dd>Toggle plan pane</dd></div>
-          <div><dt><kbd>F</kbd></dt><dd>Toggle file tree pane</dd></div>
+<div><dt><kbd>F</kbd></dt><dd>Toggle file tree pane</dd></div>
+          <div><dt><kbd>L</kbd></dt><dd>Toggle live task pane</dd></div>
         </dl>
       </div>
     </div>
@@ -394,7 +395,8 @@
           </div>
           <!-- Toggle right-rail panes -->
           <button id="toggle-plan-btn" class="icon-btn" title="Toggle task plan (P)" aria-pressed="false" aria-label="Toggle task plan pane">☰ Plan</button>
-          <button id="toggle-files-btn" class="icon-btn" title="Toggle file tree (F)" aria-pressed="false" aria-label="Toggle file tree pane">🗂 Files</button>
+<button id="toggle-files-btn" class="icon-btn" title="Toggle file tree (F)" aria-pressed="false" aria-label="Toggle file tree pane">🗂 Files</button>
+          <button id="toggle-live-btn" class="icon-btn" data-testid="live-panel-toggle" title="Toggle live task view (L)" aria-pressed="false" aria-label="Toggle live task pane">▶ Live</button>
           <button id="memory-bell" class="icon-btn memory-bell" title="Pending memory suggestions" aria-label="Pending memory suggestions" hidden>🔔</button>
           <span id="active-workspace-label" class="muted-label" aria-live="polite"></span>
         </div>
@@ -472,9 +474,41 @@
           <h2>Project Files</h2>
           <button class="pane-collapse-btn" id="files-pane-close" aria-label="Close file tree">✕</button>
         </div>
-        <div class="file-tree-root">
+<div class="file-tree-root">
           <p class="hint" id="file-tree-hint">No project root set. Configure one in the workspace settings.</p>
           <ul id="file-tree" class="file-tree" aria-label="Project files"></ul>
+        </div>
+      </div>
+
+      <!-- Live task pane (contract V): a running AutoGUI task's picture, step and approval. -->
+      <div id="live-pane" class="rail-pane" data-testid="live-pane" hidden>
+        <div class="rail-pane-header">
+          <h2 id="live-title">Live Task</h2>
+          <button class="pane-collapse-btn" id="live-pane-close" aria-label="Close live task pane">✕</button>
+        </div>
+        <div class="live-body">
+          <p class="hint" id="live-empty">No task running. Start one with the AutoGUI tool or the /automate command.</p>
+          <img id="live-picture" data-testid="live-picture" alt="Current screen" hidden />
+          <p class="live-step" id="live-step" data-testid="live-step" aria-live="polite"></p>
+          <p class="live-status" id="live-status" data-testid="live-status"></p>
+          <div id="live-approval" class="live-approval" data-testid="live-approval" hidden>
+            <p class="live-approval-title" id="live-approval-tool" data-testid="live-approval-tool"></p>
+            <pre class="live-approval-args" id="live-approval-args" data-testid="live-approval-args"></pre>
+            <p class="live-approval-reason" id="live-approval-reason" data-testid="live-approval-reason"></p>
+            <div class="live-actions">
+              <button id="live-approve" data-testid="live-approve">Approve</button>
+              <button id="live-deny" data-testid="live-deny">Deny</button>
+            </div>
+          </div>
+          <div class="live-controls" id="live-controls" data-testid="live-controls">
+            <button id="live-pause" data-testid="live-pause">Pause</button>
+            <button id="live-resume" data-testid="live-resume">Resume</button>
+            <button id="live-stop" data-testid="live-stop">Stop</button>
+          </div>
+          <label class="live-redirect-label" for="live-redirect-text">Do this instead</label>
+          <input type="text" id="live-redirect-text" data-testid="live-redirect-text" />
+          <button id="live-redirect-send" data-testid="live-redirect-send">Send</button>
+          <p class="status-line" id="live-message" data-testid="live-message" aria-live="polite"></p>
         </div>
       </div>
     </aside>

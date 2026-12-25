@@ -14,13 +14,42 @@ Usage:
 """
 
 import asyncio
+import hmac
 import json
+import os
+import secrets
 import threading
 import time
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+# Service key (contract K): every route but /api/healthz needs X-Service-Key.
+# The mock reads what the launchers set and invents one when none is given, so a
+# mock-only run still exercises the real gate.
+KEY = (
+    os.environ.get("GUI_SERVICE_KEY", "").strip()
+    or (open(os.environ["GUI_SERVICE_KEY_FILE"]).read().strip()
+        if os.environ.get("GUI_SERVICE_KEY_FILE") else "")
+    or secrets.token_urlsafe(32)
+)
+
+
+class KeyGate(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        if request.url.path == "/api/healthz" or not request.url.path.startswith("/api/"):
+            return await call_next(request)
+        sent = request.headers.get("X-Service-Key", "")
+        if not sent or not hmac.compare_digest(sent.encode(), KEY.encode()):
+            return JSONResponse(status_code=401, content={"ok": False, "error": {"code": "Unauthorized"}})
+        return await call_next(request)
+
+
+def guard(app: FastAPI) -> FastAPI:
+    app.add_middleware(KeyGate)
+    return app
 
 # ─── OpenWebUI mock (port 11000) ─────────────────────────────────────────────
 
@@ -156,8 +185,36 @@ async def ag_get(task_id: str):
 async def ag_cancel(task_id: str):
     return {"ok": True, "task_id": task_id, "status": "cancelled"}
 
+# Live-view controls (contract V).
+@ag.post("/api/task/{task_id}/pause")
+async def ag_pause(task_id: str):
+    return {"ok": True, "task_id": task_id, "status": "paused"}
+
+@ag.post("/api/task/{task_id}/resume")
+async def ag_resume(task_id: str):
+    return {"ok": True, "task_id": task_id, "status": "running"}
+
+@ag.post("/api/task/{task_id}/stop")
+async def ag_stop(task_id: str):
+    return {"ok": True, "task_id": task_id, "status": "stopped"}
+
+@ag.post("/api/task/{task_id}/redirect")
+async def ag_redirect(task_id: str, body: dict):
+    return {"ok": True, "task_id": task_id, "redirected": body.get("text", "")}
+
+@ag.post("/api/task/{task_id}/approve")
+async def ag_approve(task_id: str, body: dict):
+    aid = body.get("approval_id", "")
+    if not aid:
+        return JSONResponse(status_code=422, content={"ok": False, "error": {"code": "ValidationError"}})
+    return {"ok": True, "task_id": task_id, "approval_id": aid, "approved": bool(body.get("approved"))}
+
 async def _fake_ag_sse(task_id: str):
     yield "data: " + json.dumps({"kind": "plan", "content": "Mock plan: take screenshot"}) + "\n\n"
+    await asyncio.sleep(0.05)
+    yield "data: " + json.dumps({"kind": "approval_request", "approval_id": "mock-approval-1",
+                                 "tool_name": "click", "args": {"x": 12, "y": 34},
+                                 "reason": "AutoGUI wants to click the screen."}) + "\n\n"
     await asyncio.sleep(0.05)
     yield "data: " + json.dumps({"kind": "text", "content": "Automating..."}) + "\n\n"
     await asyncio.sleep(0.05)
@@ -209,6 +266,7 @@ async def osso_capabilities():
 # ─── Runner ──────────────────────────────────────────────────────────────────
 
 def _run(app, port):
+    guard(app)
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="error")
 
 if __name__ == "__main__":

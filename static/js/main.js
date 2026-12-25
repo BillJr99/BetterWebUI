@@ -6,6 +6,7 @@ import { send } from "./chat.js";
 import { _initAnnotationModal, attachFile, captureScreenshot, initMic, toggleMic } from "./composer.js";
 import { loadConversations, newChat, renderConversationList } from "./conversations.js";
 import { closeDialog, flash, trapFocus } from "./dialogs.js";
+import { initLivePanel, setLivePaneVisible } from "./live.js";
 import { checkOnboarding, onboardingComplete, onboardingConnect, onboardingFinish } from "./onboarding.js";
 import { setFilesPaneVisible, setPlanPaneVisible } from "./panels.js";
 import { openNewScheduledDialog, pollScheduledNotifications, renderScheduledList } from "./scheduled.js";
@@ -95,6 +96,9 @@ export function handleGlobalKey(e) {
 
   // F = toggle files pane
   if (e.key === "f" || e.key === "F") { setFilesPaneVisible(!state.filesPaneVisible); return; }
+
+  // L = toggle the live task pane
+  if (e.key === "l" || e.key === "L") { setLivePaneVisible(!state.livePaneVisible); return; }
 
   // G-chord navigation
   if (e.key === "g" || e.key === "G") {
@@ -261,6 +265,8 @@ export function wireEvents() {
   // Right-rail toggles
   $("#toggle-plan-btn")?.addEventListener("click", () => setPlanPaneVisible(!state.planPaneVisible));
   $("#toggle-files-btn")?.addEventListener("click", () => setFilesPaneVisible(!state.filesPaneVisible));
+  $("#toggle-live-btn")?.addEventListener("click", () => setLivePaneVisible(!state.livePaneVisible));
+  initLivePanel();
   $("#plan-pane-close")?.addEventListener("click", () => setPlanPaneVisible(false));
   $("#files-pane-close")?.addEventListener("click", () => setFilesPaneVisible(false));
 

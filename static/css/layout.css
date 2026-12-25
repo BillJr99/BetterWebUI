@@ -336,6 +336,74 @@ button.upload-label { -webkit-appearance: none; appearance: none; }
 }
 .pane-collapse-btn:hover { color: var(--accent); background: transparent; }
 
+/* ---------- Live task pane (contract V) ---------- */
+
+.live-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.live-body img {
+  width: 100%;
+  border: 1px solid var(--parchment-edge);
+  border-radius: var(--radius);
+  background: var(--parchment-pale);
+}
+.live-step {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.live-status {
+  margin: 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+.live-approval {
+  border: 1px solid var(--parchment-edge);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.live-approval-title { margin: 0; font-weight: 600; font-size: 13px; }
+.live-approval-args {
+  margin: 0;
+  font-size: 11px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--parchment-pale);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+.live-approval-reason { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.live-actions { display: flex; gap: 8px; }
+.live-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-redirect-label { font-size: 12px; color: var(--ink-soft); }
+#live-redirect-text { width: 100%; }
+@media (max-width: 900px) {
+  /* Under 900 px the rail is hidden; an open live pane becomes a drawer so it
+     still works at 380 px wide. */
+  #right-rail:has(#live-pane:not([hidden])) {
+    display: flex !important;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(380px, 100vw);
+    z-index: 150;
+  }
+}
+
 /* ---------- Task plan pane ---------- */
 
 .plan-list {

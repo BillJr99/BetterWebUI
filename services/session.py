@@ -81,6 +81,32 @@ class FileResponseStore:
 
 
 file_responses = FileResponseStore()
+
+
+class LiveTaskState:
+    """What the live panel shows for one AutoGUI task (contract V).
+
+    The panel reads this rather than the model stream: the latest picture, the
+    current step and the risky step waiting for a decision. Only the server
+    writes it; the browser reads.
+    """
+
+    def __init__(self) -> None:
+        self.current: dict = {}
+
+    def set(self, task_id: str, **fields: object) -> None:
+        entry = self.current.setdefault(task_id, {"task_id": task_id})
+        entry.update(fields)
+
+    def get(self, task_id: str) -> dict:
+        return dict(self.current.get(task_id, {"task_id": task_id}))
+
+    def drop(self, task_id: str) -> None:
+        self.current.pop(task_id, None)
+
+
+live_tasks = LiveTaskState()
+
 _DOCKER_BRIDGE_RANGE = ipaddress.ip_network("172.16.0.0/12")
 
 

@@ -1042,6 +1042,9 @@ class TestErrorEnvelopes:
         with patch.object(app_module.mcp_manager, "status", side_effect=RuntimeError("boom")):
             with patch("app.mcp_manager.reconcile", new_callable=AsyncMock):
                 with TestClient(app_module.app, raise_server_exceptions=False) as c:
+                    # The session cookie a browser holds (contract K).
+                    code = c.get("/api/session/code").json().get("code", "")
+                    c.post("/api/session/redeem", json={"code": code})
                     r = c.get("/api/health")
         assert r.status_code == 500
         body = r.json()

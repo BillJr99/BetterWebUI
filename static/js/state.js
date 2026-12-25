@@ -27,6 +27,7 @@ export const state = {
   rightRailVisible: false,
   planPaneVisible: false,
   filesPaneVisible: false,
+  livePaneVisible: false,
   // last-turn telemetry
   lastTelemetry: null,
   // Callback invoked by global Escape to cancel a pending modal (askApproval / handleFileRequest / diff)

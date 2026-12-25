@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import verification as _verification
@@ -238,12 +239,68 @@ async def memory_extract(body: MemoryExtractIn, request: Request) -> dict:
     return {"candidates": cleaned}
 # --- Health ---
 
+@router.get("/api/healthz")
+async def healthz() -> dict:
+    """The one route a client may call with no key (contract K)."""
+    from services import service_key
+
+    try:
+        service_key.load_service_key()
+        return {"ok": True, "auth": "ok"}
+    except service_key.ServiceKeyError:
+        return {"ok": False, "auth": "required", "detail": "No service key yet."}
+
+
+class SessionRedeemIn(BaseModel):
+    code: str
+
+
+@router.post("/api/session/redeem")
+async def redeem_session(body: SessionRedeemIn, request: Request) -> JSONResponse:
+    """Trade the inspector's one-time code for a session cookie (contract K).
+
+    The key itself never reaches the page. The cookie is HttpOnly and
+    SameSite=Strict, and the service accepts it only from this server's own page.
+    """
+    from services import auth, service_key
+
+    host = request.headers.get("host", "").split(":")[0]
+    if not service_key.host_allowed(host):
+        raise HTTPException(403, "This endpoint is limited to local callers.")
+    ok = auth.redeem_session_code(body.code)
+    response = JSONResponse({"ok": ok})
+    if ok:
+        auth.set_session_cookie(response)
+    return response
+
+
+@router.get("/api/session/code")
+async def session_code(request: Request) -> dict:
+    """A fresh one-time code, for the inspector page only."""
+    from services import service_key
+
+    host = request.headers.get("host", "").split(":")[0]
+    if not service_key.host_allowed(host):
+        raise HTTPException(403, "This endpoint is limited to local callers.")
+    from services import auth
+
+    return {"code": auth.new_session_code()}
+
+
 @router.get("/api/health")
 async def health() -> dict:
+    from services import service_key
+
+    try:
+        service_key.load_service_key()
+        auth_state = "ok"
+    except service_key.ServiceKeyError:
+        auth_state = "missing"
     mcp_status = mcp.mcp_manager.status()
     lint_issues = skills._lint_skills() + skills._lint_mcp() + skills._lint_cli()
     return {
         "ok": True,
+        "auth": auth_state,
         "platform": platform.system(),
         "shell": tools.detect_shell()[1],
         "skills": len(skills.list_skill_files()),

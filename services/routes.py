@@ -10,6 +10,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from . import session
 from . import state as svc_state
 from .clients import get_autogui_client, get_clk_client, get_osso_client
 from .health import check_all_services
@@ -145,8 +146,15 @@ def register_routes(app: FastAPI) -> None:  # noqa: C901
             if not result.get("ok"):
                 return result
             task_id = result["task_id"]
-            # Wait for completion and return a full result summary.
-            return await client.await_task(task_id)
+            session.live_tasks.set(task_id, status="running", step=None, approval=None)
+            summary = await client.await_task(task_id)
+            session.live_tasks.set(
+                task_id,
+                status=summary.get("status", "done"),
+                finished=True,
+                approval=None,
+            )
+            return summary
         except (httpx.ConnectError, httpx.TimeoutException, httpx.TransportError) as e:
             raise _unreachable("autogui", e) from e
 

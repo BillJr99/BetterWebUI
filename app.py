@@ -40,6 +40,7 @@ from services import llm as _llm_module
 from services import sse_proxy as _sse_proxy_module
 from services import storage as _storage_module
 from services import transient as _transient_module
+from services.auth import ServiceKeyMiddleware  # noqa: F401
 
 # ---------------------------------------------------------------------------
 # Re-exports (import compatibility). Everything below used to be defined in
@@ -81,6 +82,7 @@ from services.scheduled import (  # noqa: F401
     _run_scheduled_task,
     _scheduled_notifications,
 )
+from services.service_key import ServiceKeyError, ensure_key_file, load_service_key  # noqa: F401
 from services.session import (  # noqa: F401
     ApprovalState,
     FileResponseStore,
@@ -188,6 +190,18 @@ _scheduler_task: "asyncio.Task | None" = None
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     global _transient_sweep_task, _scheduler_task
+    # A server with no key creates its own file at start (contract K). Only
+    # that one exists is logged; never the key.
+    try:
+        load_service_key()
+    except ServiceKeyError:
+        try:
+            path, created = ensure_key_file()
+            logging.getLogger("betterwebui.service_key").info(
+                "Service key %s at %s", "created" if created else "found", path
+            )
+        except OSError as exc:
+            logging.getLogger("betterwebui.service_key").error("Could not create a service key: %s", exc)
     # ── startup ────────────────────────────────────────────────────────────
     try:
         await mcp_manager.reconcile()
@@ -224,6 +238,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(title="BetterWebUI", lifespan=lifespan)
+
+# The service key (contract K): every route but /api/healthz and the static
+# files carries it. Browser checks run before the key.
+app.add_middleware(ServiceKeyMiddleware)
 
 
 # ---------------------------------------------------------------------------

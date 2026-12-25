@@ -48,3 +48,6 @@ tests/playwright/test-results/
 
 # Runtime env file written by the wizard / CI (contains API keys)
 deploy/.env
+
+# The service-to-service key (contract K): created locally, never committed.
+/local-keys/

@@ -132,6 +132,42 @@ class AutoGUIClient(ServiceClient):
             r = await c.post(f"/api/task/{task_id}/cancel")
             return r.json()
 
+    # Live-view controls (contract V). The browser calls BetterWebUI; these are
+    # the server side of that proxy.
+    async def pause_task(self, task_id: str) -> dict:
+        async with self._client() as c:
+            return (await c.post(f"/api/task/{task_id}/pause")).json()
+
+    async def resume_task(self, task_id: str) -> dict:
+        async with self._client() as c:
+            return (await c.post(f"/api/task/{task_id}/resume")).json()
+
+    async def stop_task(self, task_id: str) -> dict:
+        async with self._client() as c:
+            return (await c.post(f"/api/task/{task_id}/stop")).json()
+
+    async def redirect_task(self, task_id: str, text: str) -> dict:
+        async with self._client() as c:
+            return (await c.post(f"/api/task/{task_id}/redirect", json={"text": text})).json()
+
+    async def approve_step(self, task_id: str, approval_id: str, approved: bool) -> dict:
+        async with self._client() as c:
+            return (await c.post(
+                f"/api/task/{task_id}/approve",
+                json={"approval_id": approval_id, "approved": approved},
+            )).json()
+
+    async def screen_shot(self, window_index: int | None = None) -> dict:
+        """The current picture from OSScreenObserver, for the live panel."""
+        try:
+            shot = await get_osso_client().screenshot(window_index=window_index)
+        except Exception as exc:
+            return {"ok": False, "error": f"OSScreenObserver is not reachable. ({exc})"}
+        for field in ("image_b64", "data_b64"):
+            if isinstance(shot, dict) and shot.get(field):
+                return {"ok": True, "image_b64": shot[field], "format": shot.get("format", "png")}
+        return {"ok": False, "error": "OSScreenObserver returned no image."}
+
 
 class OSSOClient(ServiceClient):
     async def windows(self) -> dict:

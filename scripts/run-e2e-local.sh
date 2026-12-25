@@ -182,7 +182,14 @@ PIDS+=($!)
 ) &
 PIDS+=($!)
 
-# BetterWebUI
+# BetterWebUI. The service key (contract K) is created once and handed to the
+# sibling services, so their gate accepts this run's calls.
+KEY_FILE="$REPO_ROOT/local-keys/service.key"
+mkdir -p "$(dirname "$KEY_FILE")"
+if [ ! -f "$KEY_FILE" ]; then
+    "$REPO_ROOT/.venv/bin/python" scripts/generate_service_key.py --path "$KEY_FILE" \
+        || err "Could not create the service key"
+fi
 (
     cd "$REPO_ROOT"
     PORT=$BWUI_PORT \
@@ -191,6 +198,7 @@ PIDS+=($!)
     CLK_BASE_URL="http://localhost:$CLK_PORT" \
     AUTOGUI_BASE_URL="http://localhost:$AUTOGUI_PORT" \
     OSSO_BASE_URL="http://localhost:$OSSO_PORT" \
+    GUI_SERVICE_KEY_FILE="$KEY_FILE" \
     "$REPO_ROOT/.venv/bin/python" app.py \
         >"${TMPDIR:-/tmp}/bwui-e2e-bwui.log" 2>&1
 ) &
