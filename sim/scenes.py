@@ -84,6 +84,10 @@ def _build() -> tuple[Scene, ...]:
         "scroll": {"value": "-3"},
         "key_into_element": {"keys": "Return"},
         "wait_for": {"any_of": [{"role": "terminal"}], "timeout_ms": 200},
+        "snapshot_diff": {"a": "1", "b": "2"},
+        "snapshot_get": {"snapshot_id": "1"},
+        "trace_start": {},
+        "trace_status": {},
     }
     for line in inventory.splitlines():
         cells = [c.strip() for c in line.strip("|").split("|")]

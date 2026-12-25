@@ -216,7 +216,9 @@ def main() -> int:
                     try:
                         answer = json.loads(raw_reply)
                     except json.JSONDecodeError:
-                        answer = {"raw": raw_reply[:200]}
+                        # Not JSON is not a verdict; keep waiting for the server to come up.
+                        time.sleep(0.5)
+                        continue
                     break
                 if not ready:
                     detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
