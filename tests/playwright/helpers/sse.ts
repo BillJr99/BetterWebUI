@@ -72,8 +72,13 @@ async function fetchSSE(url: string, opts: FetchSSEOptions = {}): Promise<SSEEve
   return events;
 }
 
-export async function collectSSE(url: string, maxEvents = 50, timeoutMs = 60000): Promise<SSEEvent[]> {
-  return fetchSSE(url, { maxEvents, timeoutMs });
+export async function collectSSE(
+  url: string,
+  maxEvents = 50,
+  timeoutMs = 60000,
+  ctx?: APIRequestContext,
+): Promise<SSEEvent[]> {
+  return fetchSSE(url, { maxEvents, timeoutMs, ctx });
 }
 
 export async function collectSSEPost(

@@ -9,7 +9,7 @@ test('AutoGUI dry-run task streams ReAct events', async ({ request, baseURL }) =
   const { task_id } = await startR.json();
   expect(typeof task_id).toBe('string');
 
-  const events = await collectSSE(`${baseURL}/api/services/autogui/task/${task_id}/stream`, 20, 30000);
+  const events = await collectSSE(`${baseURL}/api/services/autogui/task/${task_id}/stream`, 20, 30000, request);
   expect(events.length).toBeGreaterThan(0);
   const kinds = events.map((e: any) => e.kind).filter(Boolean);
   expect(kinds).toContain('plan');

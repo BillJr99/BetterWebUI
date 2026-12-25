@@ -24,7 +24,7 @@ test('CLK research task streams events and completes', async ({ request, baseURL
   expect(typeof task_id).toBe('string');
 
   // Stream events
-  const events = await collectSSE(`${baseURL}/api/services/clk/research/${task_id}/stream`, 30, 90000);
+  const events = await collectSSE(`${baseURL}/api/services/clk/research/${task_id}/stream`, 30, 90000, request);
   expect(events.length).toBeGreaterThan(0);
 
   // Final status check
