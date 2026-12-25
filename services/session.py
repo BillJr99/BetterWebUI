@@ -11,6 +11,7 @@ import asyncio
 import ipaddress
 import os
 import uuid
+from typing import Optional
 
 from fastapi import HTTPException, Request
 
@@ -37,11 +38,16 @@ class ApprovalState:
         self.events[aid] = asyncio.Event()
         return aid
 
-    async def wait(self, aid: str, timeout: float = 600.0) -> bool:
+    async def wait(self, aid: str, timeout: float = 600.0) -> Optional[bool]:
+        """Wait for an answer. True allowed, False denied, None timed out.
+
+        A timeout is not a denial: the model was told nobody ever answered, and
+        collapsing the two would report a person's "no" that never happened.
+        """
         try:
             await asyncio.wait_for(self.events[aid].wait(), timeout=timeout)
         except asyncio.TimeoutError:
-            return False
+            return None
         return self.results.get(aid, False)
 
     def resolve(self, aid: str, approved: bool) -> bool:

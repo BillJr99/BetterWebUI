@@ -7,10 +7,10 @@ forwarding properties).
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
 
 from services import session
 
@@ -18,10 +18,21 @@ router = APIRouter()
 
 # --- Approvals ---
 
+def strict_bool(value: object) -> bool:
+    """A real JSON boolean: anything else is refused, not coerced.
+
+    Pydantic's plain ``bool`` turns the string "yes" into True, so a client that
+    sends text can turn a deny into an allow. The route then answers 422.
+    """
+    if isinstance(value, bool):
+        return value
+    raise ValueError("expected a JSON boolean (true or false)")
+
+
 class ApprovalIn(BaseModel):
     approval_id: str
-    approved: bool
-    trust_session: Optional[bool] = False
+    approved: Annotated[bool, BeforeValidator(strict_bool)]
+    trust_session: Optional[Annotated[bool, BeforeValidator(strict_bool)]] = False
     command: Optional[str] = None
 
 

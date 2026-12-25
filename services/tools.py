@@ -505,6 +505,17 @@ def _should_skip_approval(command: str, cli_id: Optional[str], config: dict) -> 
 # Tool execution
 # ---------------------------------------------------------------------------
 
+def _approval_refused(approved: Optional[bool], what: str) -> dict:
+    """The answer to an approval that did not allow the action.
+
+    ``None`` means the wait timed out, which is a different thing from a person's
+    no: the model must be told nobody answered rather than that someone refused.
+    """
+    if approved is None:
+        return {"error": f"No answer for {what} before the approval timed out."}
+    return {"error": f"User denied {what}."}
+
+
 async def execute_tool(
     call: dict,
     config: dict,
@@ -583,8 +594,8 @@ async def execute_tool(
                 "shell": detect_shell()[1],
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this command."}
+            if approved is not True:
+                return _approval_refused(approved, "this command")
             await send_event("tool_running", {"tool": "execute_shell", "command": command})
 
         workspace = resolve_active_workspace(config)
@@ -663,8 +674,8 @@ async def execute_tool(
                 "dest_path": filename,
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this file write."}
+            if approved is not True:
+                return _approval_refused(approved, "this file write")
 
         # Snapshot the existing file only after approval, so denied requests
         # don't leave junk checkpoints behind on disk. Skip the snapshot
@@ -741,8 +752,8 @@ async def execute_tool(
                 "reason": args.get("reason", ""),
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied file deletion."}
+            if approved is not True:
+                return _approval_refused(approved, "file deletion")
 
         try:
             dest.unlink()
@@ -809,8 +820,8 @@ async def execute_tool(
                 "shell": "",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied fetch_url."}
+            if approved is not True:
+                return _approval_refused(approved, "fetch_url")
         await send_event("tool_running", {"tool": "fetch_url", "url": url})
         return await call_fetch_url(url)
 
@@ -840,8 +851,8 @@ async def execute_tool(
                 "cli_id": cli_id,
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this command."}
+            if approved is not True:
+                return _approval_refused(approved, "this command")
             await send_event("tool_running", {"tool": "cli_call", "command": command})
 
         # Run CLI shortcuts from the workspace project_root, mirroring
@@ -871,8 +882,8 @@ async def execute_tool(
                 "reason": "CognitiveLoopKernel will start a research task.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied CognitiveLoopKernel research task."}
+            if approved is not True:
+                return _approval_refused(approved, "CognitiveLoopKernel research task")
         await send_event("tool_running", {"tool": "clk_research", "command": summary})
         try:
             client = get_clk_client()
@@ -907,8 +918,8 @@ async def execute_tool(
                 "reason": "AutoGUI will control the desktop GUI to complete this task.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied AutoGUI desktop task."}
+            if approved is not True:
+                return _approval_refused(approved, "AutoGUI desktop task")
         await send_event("tool_running", {"tool": "autogui_task", "command": summary})
         try:
             agui_client = get_autogui_client()
@@ -988,8 +999,8 @@ async def execute_tool(
                 "reason": "OSScreenObserver will perform an action on the screen.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied screen action."}
+            if approved is not True:
+                return _approval_refused(approved, "screen action")
         await send_event("tool_running", {"tool": "screen_action", "command": summary})
         try:
             return await get_osso_client().action(args)

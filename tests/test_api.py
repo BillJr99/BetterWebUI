@@ -25,6 +25,8 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from tests.conftest import make_prompt, make_skill, make_workspace, seed_conversation
 
 # ===========================================================================
@@ -1057,3 +1059,58 @@ class TestErrorEnvelopes:
         assert "boom" in body["error"]["message"]
         assert body["error"]["hint"]
         assert r.headers["X-Request-ID"] == body["error"]["request_id"]
+
+
+class TestApproveContract:
+    """The approval answer is a real boolean, at both ends (gui-suite-1224 S-03).
+
+    Pydantic's plain bool coerces the string "yes" to True, so a client that sent
+    text could turn a deny into an allow. Anything that is not literally true or
+    false is a 422 now.
+    """
+
+    def test_a_string_answer_is_refused(self, client):
+        for bad in ("yes", "no", "true", "false", 1, 0, None):
+            r = client.post("/api/approve", json={"approval_id": "a", "approved": bad})
+            assert r.status_code == 422, (bad, r.status_code)
+
+    def test_a_real_boolean_is_accepted(self, client):
+        for good in (True, False):
+            # A ghost id gives 404, which proves the payload passed validation.
+            r = client.post("/api/approve", json={"approval_id": "ghost", "approved": good})
+            assert r.status_code == 404, (good, r.status_code)
+
+
+class TestApprovalTimeout:
+    """A timed-out approval is not a denial (gui-suite-1224 S-10)."""
+
+    @pytest.mark.asyncio
+    async def test_wait_returns_none_on_timeout(self):
+        import asyncio
+
+        from services import session
+
+        aid = session.approvals.new()
+        result = await asyncio.wait_for(session.approvals.wait(aid, timeout=0.01), timeout=5)
+        assert result is None, "a timeout must be distinguishable from False"
+
+    @pytest.mark.asyncio
+    async def test_a_denial_still_returns_false(self):
+        import asyncio
+
+        from services import session
+
+        aid = session.approvals.new()
+        async def answer():
+            await asyncio.sleep(0.01)
+            session.approvals.resolve(aid, False)
+
+        asyncio.get_event_loop().create_task(answer())
+        assert await session.approvals.wait(aid, timeout=5) is False
+
+    @pytest.mark.asyncio
+    async def test_the_message_names_the_timeout_not_a_person(self):
+        from services.tools import _approval_refused
+
+        assert "timed out" in _approval_refused(None, "this command")["error"]
+        assert "denied" in _approval_refused(False, "this command")["error"]
