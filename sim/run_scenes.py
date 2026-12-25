@@ -228,9 +228,9 @@ def main() -> int:
                         continue
                     break
                 if not ready:
-                    detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
-                    raise SystemExit(
-                        "OSO did not accept connections on port %s: %s" % (oso_port, detail))
+                    # A program that never answered is a failed verdict, not the end of the run.
+                    print("no effect:", scene.id, route, "program never answered", flush=True)
+                    answer = {"ok": False, "error": "program never answered"}
                 text = json.dumps(answer)
                 # The proof is a real payload from the target program, not merely an HTTP 200.
                 seen = bool(answer) and (answer.get("success") is True or answer.get("ok") is True
