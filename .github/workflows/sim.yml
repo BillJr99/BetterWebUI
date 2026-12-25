@@ -45,6 +45,7 @@ jobs:
         run: |
           python3 -m pip install --quiet -r OSScreenObserver/requirements.txt
           python3 -m pip install --quiet -r AutoGUI/requirements.txt
+          python3 -m pip install --quiet -r requirements.txt httpx
 
       - name: Prepare the frame folder
         run: mkdir -p frames
