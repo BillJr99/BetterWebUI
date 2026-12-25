@@ -53,7 +53,7 @@ def _build() -> tuple[Scene, ...]:
             id=f"oso.{tool}",
             repo="OSScreenObserver",
             feature=f"{tool} reaches the real screen reader",
-            reach=f"REST {verb} {route}",
+            reach=f"{verb} {route}",
             effect=proof,
             steps=("start xterm with a known title on this display",
                    f"POST /api/{route} and read the reply",

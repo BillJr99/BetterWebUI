@@ -158,8 +158,7 @@ def main() -> int:
                 time.sleep(1.0)
                 # The proof has to come from the program; here it is the title the WM reports.
                 # Every other scene posts its own route and reads the reply a real OSO gives.
-                parts = scene.reach.split(" ", 2)
-                verb, route = parts[1], parts[2]
+                verb, route = scene.reach.split(" ", 1)
                 # GET routes take no body; the action console takes an empty argument set.
                 # POST routes that act on an element need the element key; the others take empty.
                 payload = {"element": {"role": "terminal", "name": scene.id}} if "observe" in route else {}
