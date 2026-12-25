@@ -128,6 +128,10 @@ def main() -> int:
                            env={"HOME": str(home), "DISPLAY": display})
             if not xauth.exists() or xauth.stat().st_size == 0:
                 raise SystemExit("could not write %s for display %s" % (xauth, display))
+            if shutil.which("matchbox-window-manager"):
+                subprocess.Popen(["matchbox-window-manager", "-no-errors"],
+                                 env={**bus_env, "DISPLAY": display},
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30,
                                  env={**bus_env, "DISPLAY": display})
             if bus.returncode == 0:
