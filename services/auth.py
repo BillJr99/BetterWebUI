@@ -31,8 +31,10 @@ logger = logging.getLogger("betterwebui.auth")
 #: Paths that never need the key. The shell's own page is here because the
 #: browser loads it before it holds a session cookie; ``/static/`` is a prefix.
 #: There is deliberately no code route here: a one-time code is printed at
-#: start and spent by the page, never handed out by a GET.
-PUBLIC_PATHS = frozenset({"/api/healthz", "/api/session/redeem"})
+#: start and spent by the page, never handed out by a GET. `/api/test/session-code`
+#: is the one exception, because a browser cannot read the printed line; its
+#: handler returns 404 unless BWUI_TEST_MODE=1, so it mints nothing in production.
+PUBLIC_PATHS = frozenset({"/api/healthz", "/api/session/redeem", "/api/test/session-code"})
 ROOT_PATHS = frozenset({"/", "/index.html"})
 #: Only the static assets are public without a session. ``/uploads/`` holds the
 #: operator's own files, so it needs the key or the session cookie like any

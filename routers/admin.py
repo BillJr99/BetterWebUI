@@ -8,6 +8,7 @@ forwarding properties).
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 from pathlib import Path
 from typing import Optional
@@ -272,6 +273,22 @@ async def session_code(request: Request) -> dict:
         raise HTTPException(403, "This endpoint is limited to local callers.")
     if not service_key.is_valid_key(service_key.request_key(request), service_key.load_service_key()):
         raise HTTPException(401, "A valid service key is required.")
+    return {"ok": True, "code": auth.new_session_code()}
+
+@router.post("/api/test/session-code")
+async def test_session_code() -> dict:
+    """Mint a sign-in code for the browser tests. Test mode only.
+
+    A real operator signs in by opening the link printed at start, which needs
+    no route. The Playwright suites drive an actual browser tab, and a browser
+    cannot read that printed line, so under BWUI_TEST_MODE=1 this mints a code
+    the same way the start-up path does. It is 404 in production: the endpoint
+    exists only so a test can put a session in a tab.
+    """
+    if os.environ.get("BWUI_TEST_MODE") != "1":
+        raise HTTPException(404, "Not Found")
+    from services import auth
+
     return {"ok": True, "code": auth.new_session_code()}
 
 

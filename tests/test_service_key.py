@@ -310,6 +310,29 @@ class TestHostAllowList:
         assert sk.host_allowed(sk.split_host("[::1]:8765")) is True
 
 
+class TestTestModeSessionCode:
+    """The browser-test sign-in helper exists only when the server is in test mode."""
+
+    def test_it_is_404_outside_test_mode(self, key_env):
+        from app import app as full_app
+
+        assert TestClient(full_app).post("/api/test/session-code").status_code == 404
+
+    def test_it_mints_a_code_in_test_mode(self, key_env, monkeypatch):
+        from app import app as full_app
+
+        monkeypatch.setenv("BWUI_TEST_MODE", "1")
+        c = TestClient(full_app)
+        r = c.post("/api/test/session-code")
+        assert r.status_code == 200, r.text
+        code = r.json()["code"]
+        assert code
+        # The code it hands out is a real one: redeeming it gives a session.
+        redeem = c.post("/api/session/redeem", json={"code": code})
+        assert redeem.status_code == 200
+        assert redeem.json()["ok"] is True
+
+
 class TestHealthz:
     """Liveness answers without a key, and says nothing else (contract K)."""
 
