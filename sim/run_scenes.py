@@ -193,7 +193,7 @@ def main() -> int:
                 answer = {}
                 # A reply at all means the program is serving; a 4xx/5xx is a real result to report,
                 # not a reason to keep waiting.
-                for _attempt in range(120):
+                for _attempt in range(240):
                     try:
                         with urllib.request.urlopen(request, timeout=5) as response:
                             raw_reply = response.read().decode()
@@ -208,7 +208,7 @@ def main() -> int:
                             answer = {"raw": raw_reply}
                         break
                     except (urllib.error.URLError, ConnectionError, OSError):
-                        if _attempt == 60:
+                        if _attempt == 90:
                             print("still waiting for OSO on", oso_port, flush=True)
                         time.sleep(0.5)
                         continue
