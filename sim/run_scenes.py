@@ -189,11 +189,6 @@ def main() -> int:
                     request = urllib.request.Request(
                         f"http://127.0.0.1:{oso_port}{route}", data=json.dumps(payload).encode(),
                         method="POST", headers={"Content-Type": "application/json"})
-                if False:
-                    pass
-                request = urllib.request.Request(
-                    f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
-                    headers={"Content-Type": "application/json"})
                 ready = False
                 answer = {}
                 # A reply at all means the program is serving; a 4xx/5xx is a real result to report,
