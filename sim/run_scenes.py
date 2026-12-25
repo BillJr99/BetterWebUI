@@ -108,27 +108,29 @@ def main() -> int:
             # AT-SPI asks the session bus for authorization; without a bus the call blocks forever,
             # so each scene gets its own private dbus session first.
             # dbus-launch needs an X display it can write an authority file for.
-            xauth = ROOT / "frames" / ("xauth-%s" % display.lstrip(":"))
-            if not xauth.exists():
-                subprocess.run(["xauth", "add", display, ".", "mit-magic-cookie-1"],
-                               capture_output=True, timeout=20,
-                               env={"DISPLAY": "", "HOME": str(ROOT)})
-                # Xvfb reads its authority from the file; start it with that file so the app and
-                # dbus-launch agree on one.
-                subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24",
-                                "-auth", str(xauth)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # python-xlib looks at $HOME/.Xauthority, so give each scene its own HOME.
+            home = ROOT / "frames" / ("home%s" % display.lstrip(":"))
+            home.mkdir(parents=True, exist_ok=True)
+            xauth = home / ".Xauthority"
             bus_env = dict(os.environ)
-            bus_env["XAUTHORITY"] = str(xauth)
+            bus_env["HOME"] = str(home)
+            # Start Xvfb against this scene's own authority file, then add an entry for the
+            # display so the apps and dbus-launch all use the same cookie.
+            xvfb = subprocess.Popen(
+                [shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24", "-auth", str(xauth)],
+                env={**bus_env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(1.0)
+            subprocess.run(["xauth", "-f", str(xauth), "add", display, ".", "mit-magic-cookie-1"],
+                           capture_output=True, timeout=20,
+                           env={"HOME": str(home), "DISPLAY": display})
             bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30,
                                  env={**bus_env, "DISPLAY": display})
-            bus_env = dict(os.environ)
             if bus.returncode == 0:
                 for line in bus.stdout.splitlines():
                     line = line.strip().rstrip(";")
                     if "=" in line and line.startswith(("DBUS_SESSION", "export")):
                         key, value = line.replace("export ", "").split("=", 1)
                         bus_env[key.strip()] = value.strip().strip('"')
-            xvfb = None
             oso_port = str(8800 + len(results))
             oso = None
             try:
