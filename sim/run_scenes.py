@@ -178,7 +178,7 @@ def main() -> int:
     finally:
         server.shutdown()
 
-    (ROOT / "frames").mkdir(exist_ok=True)
+    (ROOT / "frames").mkdir(parents=True, exist_ok=True)
     passed = sum(1 for r in results.values() if r["effect_seen"])
     print(json.dumps({"scenes": len(results), "passed": passed, "results": results}, indent=2))
     return 0 if passed == len(results) else 1
