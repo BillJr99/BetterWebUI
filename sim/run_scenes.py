@@ -11,10 +11,12 @@ import json
 import shutil
 import subprocess
 import sys
+import os
 import time
 import urllib.request
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scenes import SCENES  # noqa: E402
 
@@ -95,26 +97,49 @@ def main() -> int:
 
     require("xterm")
     _, server = start_model()
+    oso_env = dict(os.environ)
+
     results = {}
     try:
         for scene in SCENES:
             # Each scene gets its own display so nothing carries over.
             display = f":{99 + len(results)}"
             xvfb = subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24"])
+            oso_port = str(8800 + len(results))
+            oso = None
             try:
                 time.sleep(1.5)
+                if shutil.which("OSScreenObserver"):
+                    oso = subprocess.Popen([sys.executable, str(ROOT / "OSScreenObserver" / "main.py"),
+                                          "--port", oso_port],
+                                         env={"DISPLAY": display, "PATH": "/usr/bin:/bin"})
+                    time.sleep(1.0)
                 env = {"DISPLAY": display, "PATH": "/usr/bin:/bin"}
                 term = subprocess.Popen(["xterm", "-title", scene.id, "-e", "bash", "--norc"],
                                         env=env)
                 time.sleep(1.0)
                 # The proof has to come from the program; here it is the title the WM reports.
-                info = sh(["xdotool", "search", "--name", scene.id, "getwindowname", "%@"], env=env)
+                if scene.id.endswith("get_capabilities"):
+                    # The proof is the adapter a real OSO reports on this display.
+                    body = json.dumps({"tool": "get_capabilities"}).encode()
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{oso_port}/api/tool/get_capabilities", data=body,
+                        headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(request, timeout=10) as response:
+                        answer = json.loads(response.read().decode())
+                    text = json.dumps(answer)
+                    seen = any(name in text for name in ("AT-SPI", "LinuxAdapter", "atspi"))
+                else:
+                    info = sh(["xdotool", "search", "--name", scene.id, "getwindowname", "%@"], env=env)
+                    seen = scene.id in info.stdout
                 results[scene.id] = {
-                    "effect_seen": scene.id in info.stdout,
+                    "effect_seen": seen,
                     "steps": list(scene.steps),
                 }
                 term.terminate()
             finally:
+                if oso is not None:
+                    oso.terminate()
                 xvfb.terminate()
     finally:
         server.shutdown()

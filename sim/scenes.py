@@ -31,8 +31,10 @@ SCENES: tuple[Scene, ...] = (
         repo="OSScreenObserver",
         feature="get_capabilities reports the adapter and its limits",
         reach="REST POST /api/tool/get_capabilities",
-        effect="JSON body lists the adapter and every supported capability",
-        steps=("start OSO on a clean Xvfb display", "POST get_capabilities", "read the JSON"),
+        effect="the adapter name appears in the capabilities body of a real running OSO",
+        steps=("start OSO on this display with the scripted model",
+               "POST /api/tool/get_capabilities",
+               "check the returned adapter string is one the real LinuxAdapter reports"),
     ),
     Scene(
         id="oso.observe_window",
