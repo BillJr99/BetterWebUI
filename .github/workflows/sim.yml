@@ -32,10 +32,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            xvfb xdotool x11-utils xterm dbus at-spi2-core gnome-calculator \
+            xvfb xdotool x11-utils xterm dbus dbus-x11 at-spi2-core gnome-calculator \
             chromium-browser 2>/dev/null || \
           sudo apt-get install -y --no-install-recommends \
-            xvfb xdotool x11-utils x11-apps xwd imagemagick xterm dbus at-spi2-core gnome-calculator chromium
+            xvfb xdotool x11-utils x11-apps xwd imagemagick xterm dbus dbus-x11 at-spi2-core gnome-calculator chromium
 
       - uses: actions/setup-python@v5
         with:
