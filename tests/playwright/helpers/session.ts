@@ -5,9 +5,10 @@
  * use a bare `request.newContext()`, which starts with an empty jar, so this
  * redeems a one-time code with the service key and returns a context that
  * carries the cookie. GUI_SERVICE_KEY comes from the runner.
+ *
+ * A context here is not a browser tab, so it sends no Origin of its own; every
+ * call adds this server's own Origin, which is what makes the cookie count.
  */
-
-
 import { APIRequestContext, request } from '@playwright/test';
 
 const SERVICE_KEY = process.env.GUI_SERVICE_KEY ?? '';
@@ -22,7 +23,10 @@ export async function signedInContext(baseURL: string): Promise<APIRequestContex
   if (cached && cached.baseURL === baseURL) {
     return cached.ctx;
   }
-  const ctx = await request.newContext({ baseURL });
+  const ctx = await request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Origin: baseURL },
+  });
   if (!SERVICE_KEY) {
     throw new Error('GUI_SERVICE_KEY is not set; the Playwright setup cannot sign in');
   }

@@ -16,7 +16,12 @@ const SERVICE_KEY = process.env.GUI_SERVICE_KEY ?? '';
 
 const test = baseTest.extend<{ request: APIRequestContext }>({
   request: async ({}, use) => {
-    const ctx = await baseRequest.newContext({ baseURL: BWUI_URL });
+    // This context is not a browser tab, so it sends no Origin of its own; add
+    // this server's own, which is what makes the session cookie count.
+    const ctx = await baseRequest.newContext({
+      baseURL: BWUI_URL,
+      extraHTTPHeaders: { Origin: BWUI_URL },
+    });
     if (SERVICE_KEY) {
       const codeRes = await ctx.get('/api/session/code', {
         headers: { 'X-Service-Key': SERVICE_KEY },

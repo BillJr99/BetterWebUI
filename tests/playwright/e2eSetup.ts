@@ -22,15 +22,17 @@ async function waitForUrl(
   ctx?: APIRequestContext,
 ) {
   const own = ctx ?? (await request.newContext());
+  let lastStatus = 0;
   for (let i = 0; i < maxRetries; i++) {
     try {
       const r = await own.get(url, { timeout: 4000 });
+      lastStatus = r.status();
       if (r.ok()) { console.log(`  ✓ ${name} ready`); if (!ctx) await own.dispose(); return; }
     } catch {}
     await new Promise(r => setTimeout(r, intervalMs));
   }
   if (!ctx) await own.dispose();
-  throw new Error(`Timed out waiting for ${name} at ${url}`);
+  throw new Error(`Timed out waiting for ${name} at ${url} (last status ${lastStatus})`);
 }
 
 async function pullModel(model: string) {
