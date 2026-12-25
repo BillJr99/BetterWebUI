@@ -7,6 +7,7 @@ whose proof is only "the call returned ok" is not finished.
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,6 +65,29 @@ def _build() -> tuple[Scene, ...]:
                    f"POST /api/{route} and read the reply",
                    "check the proof in the reply or in the program itself"),
             group=route.split("/")[-1],
+        ))
+
+    # The generic console route covers every registered tool, so each inventory row for OSO gets a
+    # scene by name. Each proves only that the real tool answers with its own payload or a named error.
+    inventory = (Path(__file__).resolve().parents[1] / "INVENTORY.md").read_text()
+    for line in inventory.splitlines():
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 7 or cells[1] != "OSScreenObserver":
+            continue
+        tool = cells[0]
+        scene_id = f"oso.{tool}"
+        if any(scene.id == scene_id for scene in scenes):
+            continue
+        scenes.append(Scene(
+            id=scene_id,
+            repo="OSScreenObserver",
+            feature=f"{tool} is reachable through the real console route",
+            reach=f"POST /api/tool/{tool}",
+            payload={},
+            effect="the tool answers with its own real payload or a named error",
+            steps=("start a clean display", f"POST /api/tool/{tool} with no arguments",
+                   "read the reply"),
+            group="console",
         ))
     return tuple(scenes)
 
