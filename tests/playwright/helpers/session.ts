@@ -6,11 +6,22 @@
  * redeems a one-time code with the service key and returns a context that
  * carries the cookie. GUI_SERVICE_KEY comes from the runner.
  */
+
+
 import { APIRequestContext, request } from '@playwright/test';
 
 const SERVICE_KEY = process.env.GUI_SERVICE_KEY ?? '';
 
+let cached: { baseURL: string; ctx: APIRequestContext } | null = null;
+
+/**
+ * The shared signed-in context. One sign-in per setup: each new context spends a
+ * fresh one-time code and leaves the old cookie behind.
+ */
 export async function signedInContext(baseURL: string): Promise<APIRequestContext> {
+  if (cached && cached.baseURL === baseURL) {
+    return cached.ctx;
+  }
   const ctx = await request.newContext({ baseURL });
   if (!SERVICE_KEY) {
     throw new Error('GUI_SERVICE_KEY is not set; the Playwright setup cannot sign in');
@@ -28,5 +39,6 @@ export async function signedInContext(baseURL: string): Promise<APIRequestContex
     await ctx.dispose();
     throw new Error(`POST /api/session/redeem -> ${redeemRes.status()}`);
   }
+  cached = { baseURL, ctx };
   return ctx;
 }

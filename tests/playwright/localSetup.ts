@@ -8,7 +8,7 @@
  * The shell script sets: BETTERWEBUI_URL, OPENWEBUI_BASE_URL,
  * OPENWEBUI_API_KEY, DEFAULT_MODEL.
  */
-import { request } from '@playwright/test';
+import { APIRequestContext, request } from '@playwright/test';
 import { signedInContext } from './helpers/session';
 
 const BWUI_URL    = process.env.BETTERWEBUI_URL   ?? 'http://localhost:8765';
@@ -18,29 +18,41 @@ const OW_URL      = process.env.OPENWEBUI_DOCKER_URL ?? process.env.OPENWEBUI_BA
 const OW_KEY      = process.env.OPENWEBUI_API_KEY  ?? '';
 const MODEL       = process.env.DEFAULT_MODEL      ?? process.env.OPENWEBUI_MODEL ?? '';
 
-async function waitForUrl(name: string, url: string, maxRetries = 45, intervalMs = 2000) {
-  const ctx = await request.newContext();
+
+/**
+ * Poll a URL. `ctx` carries the session cookie when the route needs one; pass
+ * nothing and the probe starts with an empty jar.
+ */
+async function waitForUrl(
+  name: string,
+  url: string,
+  maxRetries = 45,
+  intervalMs = 2000,
+  ctx?: APIRequestContext,
+) {
+  const own = ctx ?? (await request.newContext());
   for (let i = 0; i < maxRetries; i++) {
     try {
-      const r = await ctx.get(url, { timeout: 3000 });
-      if (r.ok()) { console.log(`  ✓ ${name}`); await ctx.dispose(); return; }
+      const r = await own.get(url, { timeout: 3000 });
+      if (r.ok()) { console.log(`  ✓ ${name}`); if (!ctx) await own.dispose(); return; }
     } catch {}
     await new Promise(r => setTimeout(r, intervalMs));
   }
-  await ctx.dispose();
+  if (!ctx) await own.dispose();
   throw new Error(`Timed out waiting for ${name} at ${url}`);
 }
 
 export default async function globalSetup() {
+  // BetterWebUI's /api/health needs the session cookie (contract K), so sign in
+  // first and probe it through that context.
+  const ctx = await signedInContext(BWUI_URL);
   console.log('Waiting for local services…');
   await Promise.all([
-    waitForUrl('BetterWebUI',      `${BWUI_URL}/api/health`),
+    waitForUrl('BetterWebUI',      `${BWUI_URL}/api/health`, 45, 2000, ctx),
     waitForUrl('CLK',              'http://localhost:8001/api/healthz'),
     waitForUrl('AutoGUI',          'http://localhost:8002/api/healthz'),
     waitForUrl('OSScreenObserver', 'http://localhost:5001/api/healthz'),
   ]);
-
-  const ctx = await signedInContext(BWUI_URL);
 
   // Configure BetterWebUI if the shell script provided credentials.
   if (OW_URL && OW_KEY) {

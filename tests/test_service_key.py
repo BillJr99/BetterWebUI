@@ -270,6 +270,31 @@ def _gated_app():
     return app
 
 
+class TestHostAllowList:
+    """A Host that resolves to loopback is local; anything else needs a listing."""
+
+    def test_a_name_that_resolves_to_loopback_is_allowed(self, key_env):
+        import services.service_key as sk
+
+        assert sk.host_allowed("localhost") is True
+
+    def test_an_unknown_host_is_refused(self, key_env):
+        import services.service_key as sk
+
+        assert sk.host_allowed("no-such-host.invalid") is False
+
+    def test_a_public_name_is_refused(self, key_env):
+        import services.service_key as sk
+
+        assert sk.host_allowed("example.com") is False
+
+    def test_the_allow_list_still_wins(self, key_env, monkeypatch):
+        import services.service_key as sk
+
+        monkeypatch.setenv("BETTERWEBUI_ALLOWED_HOSTS", "bwui.internal")
+        assert sk.host_allowed("bwui.internal") is True
+
+
 class TestGate:
     def test_healthz_needs_no_key(self, key_env):
         c = TestClient(_gated_app())

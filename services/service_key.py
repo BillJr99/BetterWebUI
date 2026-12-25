@@ -16,9 +16,11 @@ has the HTTP port.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
+import socket
 import stat
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -241,7 +243,12 @@ def is_valid_key(sent: Optional[str], expected: Optional[str]) -> bool:
 
 
 def host_allowed(host: str) -> bool:
-    """Loopback always; anything else needs ``BETTERWEBUI_ALLOWED_HOSTS``."""
+    """Loopback always; anything else needs ``BETTERWEBUI_ALLOWED_HOSTS``.
+
+    A name that resolves to loopback counts as loopback, so ``localhost`` and a
+    docker port mapping (``localhost:8080`` behind the proxy) both work without
+    opening the gate to any other host.
+    """
     if not host:
         return False
     if host in LOOPBACK_HOSTS or host.endswith(".localhost"):
@@ -251,7 +258,16 @@ def host_allowed(host: str) -> bool:
         for h in os.environ.get("BETTERWEBUI_ALLOWED_HOSTS", "").split(",")
         if h.strip()
     }
-    return host.lower() in allowed
+    if host.lower() in allowed:
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    return all(
+        ipaddress.ip_address(info[4][0]).is_loopback
+        for info in infos
+    )
 
 
 def origin_allowed(origin: Optional[str], own_origin: Optional[str]) -> bool:

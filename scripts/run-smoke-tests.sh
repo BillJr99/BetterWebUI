@@ -15,8 +15,11 @@ fail() { echo "  ✗ $*" >&2; exit 1; }
 
 # Every /api/ route needs the key or the browser's session cookie (contract K).
 # Sign in once, then send the cookie and the server's own Origin on every call.
+
 COOKIE_JAR="${BWUI_SMOKE_COOKIES:-${TMPDIR:-/tmp}/bwui-smoke-cookies.txt}"
-ORIGIN="${BWUI_SMOKE_ORIGIN:-http://127.0.0.1:8765}"
+# The Origin must be this server's own, or the cookie is refused.
+
+ORIGIN="${BWUI_SMOKE_ORIGIN:-$BASE}"
 SERVICE_KEY="${GUI_SERVICE_KEY:-}"
 
 AUTH=()

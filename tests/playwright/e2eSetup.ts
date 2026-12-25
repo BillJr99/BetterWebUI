@@ -1,5 +1,5 @@
 import { execSync } from 'child_process';
-import { request } from '@playwright/test';
+import { APIRequestContext, request } from '@playwright/test';
 import { signedInContext } from './helpers/session';
 
 const COMPOSE_FILE = '../../deploy/docker-compose.e2e.yml';
@@ -11,16 +11,25 @@ const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? 'tinyllama:1.1b';
 // Shared between setup and tests via an env file written at the end.
 export const E2E_STATE_FILE = '/tmp/bwui_e2e_state.json';
 
-async function waitForUrl(name: string, url: string, maxRetries = 40, intervalMs = 3000) {
-  const ctx = await request.newContext();
+/**
+ * Poll a URL. `ctx` carries the session cookie when the route needs one.
+ */
+async function waitForUrl(
+  name: string,
+  url: string,
+  maxRetries = 40,
+  intervalMs = 3000,
+  ctx?: APIRequestContext,
+) {
+  const own = ctx ?? (await request.newContext());
   for (let i = 0; i < maxRetries; i++) {
     try {
-      const r = await ctx.get(url, { timeout: 4000 });
-      if (r.ok()) { console.log(`  ✓ ${name} ready`); await ctx.dispose(); return; }
+      const r = await own.get(url, { timeout: 4000 });
+      if (r.ok()) { console.log(`  ✓ ${name} ready`); if (!ctx) await own.dispose(); return; }
     } catch {}
     await new Promise(r => setTimeout(r, intervalMs));
   }
-  await ctx.dispose();
+  if (!ctx) await own.dispose();
   throw new Error(`Timed out waiting for ${name} at ${url}`);
 }
 
@@ -105,7 +114,9 @@ export default async function globalSetup() {
   await waitForUrl('Ollama', `${OLLAMA_URL}/api/tags`);
   await pullModel(OLLAMA_MODEL);
   await waitForUrl('OpenWebUI', `${OPENWEBUI_URL}/health`);
-  await waitForUrl('BetterWebUI', `${BWUI_URL}/api/health`);
+  // BetterWebUI's /api/health needs the session cookie (contract K).
+  const bwuiCtx = await signedInContext(BWUI_URL);
+  await waitForUrl('BetterWebUI', `${BWUI_URL}/api/health`, 40, 3000, bwuiCtx);
 
   console.log('Configuring…');
   const apiKey = await setupOpenWebUI();
