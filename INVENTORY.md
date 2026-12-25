@@ -179,3 +179,8 @@ Generated from the three registries and the BWU routers. A feature with no scene
 - AutoGUI/tests: 18 files
 - tests (BWU): 8 files
 
+## Coverage
+
+158 rows; 83 scenes. Rows without a scene: 108.
+They are BetterWebUI's write routes (a suite must never delete or send anything) and
+AutoGUI's individual tool schemas (its API runs tools inside a task, not by direct call).
