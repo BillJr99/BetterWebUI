@@ -10,4 +10,6 @@ One row per thing a scene showed. Ids starting with W come from the Windows and 
 Harness faults are fixed, not reported: S-01 was a fault in this lane's own gate and is already
 fixed. The three OSO scenes and the rest of the catalogue come next, then their real effects.
 
+| S-03 | BetterWebUI | the joint approval test posts `{"approved": "yes"}` to the real `/api/approve` | it resolves as approved, because Pydantic coerces the string to True; a sloppy caller turns a deny into an allow | require a real boolean (422 otherwise) | security | sim/joint/test_approval_contract.py | approve field strictness |
+| S-04 | AutoGUI | the joint test calls the real `/api/task/{id}/approve` | the handler is a stub that returns `ok` for any existing task and never reads approval_id or approved, so it cannot honour the contract yet | implement the contract before any merge | block-merge | sim/joint/test_approval_contract.py | implement approve_task |
 After S-02: Linux run 51746744359 is green, 3 of 3 scenes passed with their effects read from the target program.
