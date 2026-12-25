@@ -110,8 +110,8 @@ def main() -> int:
             try:
                 time.sleep(1.5)
                 if shutil.which("OSScreenObserver"):
-                    oso = subprocess.Popen([sys.executable, str(ROOT / "OSScreenObserver" / "main.py"),
-                                          "--port", oso_port],
+                    oso = subprocess.Popen([sys.executable, "main.py", "--port", oso_port],
+                                         cwd=str(ROOT / "OSScreenObserver"),
                                          env={"DISPLAY": display, "PATH": "/usr/bin:/bin"})
                     time.sleep(1.0)
                 env = {"DISPLAY": display, "PATH": "/usr/bin:/bin"}

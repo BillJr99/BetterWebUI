@@ -45,7 +45,6 @@ jobs:
         run: |
           python3 -m pip install --quiet -r OSScreenObserver/requirements.txt
           python3 -m pip install --quiet -r AutoGUI/requirements.txt
-          python3 -m pip install --quiet -e ./OSScreenObserver -e ./AutoGUI
 
       - name: Run the scenes
         run: python3 sim/run_scenes.py
