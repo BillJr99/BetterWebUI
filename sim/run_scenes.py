@@ -105,7 +105,18 @@ def main() -> int:
         for scene in SCENES:
             # Each scene gets its own display so nothing carries over.
             display = f":{99 + len(results)}"
-            xvfb = subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24"])
+            # AT-SPI asks the session bus for authorization; without a bus the call blocks forever,
+            # so each scene gets its own private dbus session first.
+            bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30)
+            bus_env = dict(os.environ)
+            if bus.returncode == 0:
+                for line in bus.stdout.splitlines():
+                    line = line.strip().rstrip(";")
+                    if "=" in line and line.startswith(("DBUS_SESSION", "export")):
+                        key, value = line.replace("export ", "").split("=", 1)
+                        bus_env[key.strip()] = value.strip().strip('"')
+            xvfb = subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24"],
+                                    env={k: v for k, v in bus_env.items() if k != "DISPLAY"})
             oso_port = str(8800 + len(results))
             oso = None
             try:
@@ -116,9 +127,9 @@ def main() -> int:
                     [sys.executable, "main.py", "--mode", "inspect", "--host", "127.0.0.1",
                      "--port", oso_port],
                     cwd=str(ROOT / "OSScreenObserver"),
-                    env={"DISPLAY": display, "PATH": "/usr/bin:/bin"},
+                    env={**bus_env, "DISPLAY": display, "PATH": "/usr/bin:/bin"},
                     stdout=log, stderr=log)
-                env = {"DISPLAY": display, "PATH": "/usr/bin:/bin"}
+                env = {**bus_env, "DISPLAY": display, "PATH": "/usr/bin:/bin"}
                 term = subprocess.Popen(["xterm", "-title", scene.id, "-e", "bash", "--norc"],
                                         env=env)
                 time.sleep(1.0)
@@ -158,7 +169,7 @@ def main() -> int:
                 shot = ROOT / "frames" / ("%02d-%s.png" % (len(frames), scene.id))
                 try:
                     capture = subprocess.run(["xwd", "-root", "-silent"], capture_output=True,
-                                             timeout=30, env={"DISPLAY": display, "PATH": "/usr/bin:/bin"})
+                                             timeout=30, env={**bus_env, "DISPLAY": display, "PATH": "/usr/bin:/bin"})
                     if capture.returncode == 0 and capture.stdout:
                         convert = subprocess.run(["convert", "xwd:-", str(shot)], input=capture.stdout,
                                                  capture_output=True, timeout=30)
