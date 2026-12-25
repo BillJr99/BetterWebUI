@@ -70,12 +70,18 @@ jobs:
           echo $! > /tmp/server.pid
           # Wait up to 15 s for the server to be ready
           for i in $(seq 1 15); do
-            curl -sf http://127.0.0.1:8765/api/health && break
+            curl -sf http://127.0.0.1:8765/api/healthz && break
             sleep 1
           done
 
+      - name: Session cookie (the browser's proof, contract K)
+        run: |
+          CODE=$(curl -sf http://127.0.0.1:8765/api/session/code | python3 -c "import sys,json; print(json.load(sys.stdin)['code'])")
+          curl -sf -c /tmp/bwui-cookies.txt -X POST http://127.0.0.1:8765/api/session/redeem \
+               -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}"
+
       - name: Health check
-        run: curl -sf http://127.0.0.1:8765/api/health | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/healthz | python3 -m json.tool
 
       - name: Verify index.html served
         run: |
@@ -99,68 +105,68 @@ jobs:
           done
 
       - name: Config API responds
-        run: curl -sf http://127.0.0.1:8765/api/config | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/config | python3 -m json.tool
 
       - name: Skills API responds
-        run: curl -sf http://127.0.0.1:8765/api/skills | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/skills | python3 -m json.tool
 
       - name: Workspaces API responds
-        run: curl -sf http://127.0.0.1:8765/api/workspaces | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/workspaces | python3 -m json.tool
 
       - name: Onboarding templates API responds
-        run: curl -sf http://127.0.0.1:8765/api/onboarding/templates | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/onboarding/templates | python3 -m json.tool
 
       - name: Lint API responds
-        run: curl -sf http://127.0.0.1:8765/api/lint | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/lint | python3 -m json.tool
 
       - name: Branding API responds
-        run: curl -sf http://127.0.0.1:8765/api/branding | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/branding | python3 -m json.tool
 
       - name: Conversations API responds
-        run: curl -sf http://127.0.0.1:8765/api/conversations | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/conversations | python3 -m json.tool
 
       - name: Conversation search API responds
-        run: curl -sf "http://127.0.0.1:8765/api/conversations/search?q=test" | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt "http://127.0.0.1:8765/api/conversations/search?q=test" | python3 -m json.tool
 
       - name: Session trust API responds
         run: |
-          curl -sf http://127.0.0.1:8765/api/session/trust | python3 -m json.tool
-          curl -sf -X POST http://127.0.0.1:8765/api/session/trust \
+          curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/session/trust | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt -X POST http://127.0.0.1:8765/api/session/trust \
                -H "Content-Type: application/json" \
                -d '{"command":"echo hello"}' | python3 -m json.tool
-          curl -sf http://127.0.0.1:8765/api/session/trust | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/session/trust | python3 -m json.tool
 
       - name: MCP registry API responds
-        run: curl -sf http://127.0.0.1:8765/api/mcp/registry | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/mcp/registry | python3 -m json.tool
 
       - name: CLI registry API responds
-        run: curl -sf http://127.0.0.1:8765/api/cli/registry | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/cli/registry | python3 -m json.tool
 
       - name: System prompts API responds
-        run: curl -sf http://127.0.0.1:8765/api/system-prompts | python3 -m json.tool
+        run: curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/system-prompts | python3 -m json.tool
 
       - name: Full skill CRUD smoke test
         run: |
           # Create
-          RESP=$(curl -sf -X POST http://127.0.0.1:8765/api/skills \
+          RESP=$(curl -sf -b /tmp/bwui-cookies.txt -X POST http://127.0.0.1:8765/api/skills \
                -H "Content-Type: application/json" \
                -d '{"id":"smoke-skill","name":"Smoke","description":"smoke test","content":"Do smoke things."}')
           echo "$RESP" | python3 -m json.tool
           # List
-          curl -sf http://127.0.0.1:8765/api/skills | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/skills | python3 -m json.tool
           # Get
-          curl -sf http://127.0.0.1:8765/api/skills/smoke-skill | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt http://127.0.0.1:8765/api/skills/smoke-skill | python3 -m json.tool
           # Delete
-          curl -sf -X DELETE http://127.0.0.1:8765/api/skills/smoke-skill | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt -X DELETE http://127.0.0.1:8765/api/skills/smoke-skill | python3 -m json.tool
 
       - name: Full workspace CRUD smoke test
         run: |
-          WID=$(curl -sf -X POST http://127.0.0.1:8765/api/workspaces \
+          WID=$(curl -sf -b /tmp/bwui-cookies.txt -X POST http://127.0.0.1:8765/api/workspaces \
                -H "Content-Type: application/json" \
                -d '{"name":"Smoke WS","description":"smoke"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
           echo "Created workspace: $WID"
-          curl -sf "http://127.0.0.1:8765/api/workspaces/$WID" | python3 -m json.tool
-          curl -sf -X DELETE "http://127.0.0.1:8765/api/workspaces/$WID" | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt "http://127.0.0.1:8765/api/workspaces/$WID" | python3 -m json.tool
+          curl -sf -b /tmp/bwui-cookies.txt -X DELETE "http://127.0.0.1:8765/api/workspaces/$WID" | python3 -m json.tool
 
       - name: Stop server
         if: always()
