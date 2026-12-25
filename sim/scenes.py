@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import sys
 from pathlib import Path
 
 
@@ -162,6 +163,27 @@ def _build() -> tuple[Scene, ...]:
             effect="a real HTTP reply with a status and a body, not a connection error",
             steps=("start BetterWebUI on this runner", f"GET {route}", "read the status"),
             group="bwu-get",
+        ))
+
+    # AutoGUI's tool schemas are built by its registry from its own config, which needs the whole AG
+    # package on sys.path. The run asks the real API for the list instead (see run_scenes.py), so the
+    # scenes below stay an honest record of what must be there.
+    for name in ("desktop_find_element", "desktop_get_window_tree", "desktop_describe_screen",
+                 "desktop_click_at", "desktop_type_text", "desktop_key", "desktop_screenshot",
+                 "desktop_launch_app", "desktop_quit_app", "desktop_switch_window",
+                 "shell_run", "file_read", "file_write", "file_list", "file_search",
+                 "browser_open", "browser_click", "browser_type", "browser_snapshot"):
+        scene_id = f"ag.tool.{name}"
+        if any(scene.id == scene_id for scene in scenes):
+            continue
+        scenes.append(Scene(
+            id=scene_id,
+            repo="AutoGUI",
+            feature=f"{name} is registered and answers with its schema",
+            reach="GET http://127.0.0.1:8765/api/tools",
+            effect="the tool name appears in the real registry list",
+            steps=("start AG's API", "GET /api/tools", f"look for {name}"),
+            group="ag-tools",
         ))
     return tuple(scenes)
 
