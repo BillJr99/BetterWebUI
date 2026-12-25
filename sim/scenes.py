@@ -33,7 +33,7 @@ OSO_TOOL_ROUTES: tuple[tuple[str, str, str, dict], ...] = (
     ("list_windows", "GET", "/api/windows", {}),
     ("observe_window", "GET", "/api/structure", {}),
     ("get_window_structure", "GET", "/api/structure", {}),
-    ("get_visible_areas", "GET", "/api/visible_areas?window_index=0", {}),
+    ("get_visible_areas", "GET", "/api/visible_areas", {"window_index": 0}),
     ("find_element", "GET", "/api/find_element?selector=role:terminal", {}),
     ("focus_element", "POST", "/api/element/focus", {"window_index": 0}),
     ("invoke_element", "POST", "/api/element/invoke", {"window_index": 0}),
@@ -42,10 +42,11 @@ OSO_TOOL_ROUTES: tuple[tuple[str, str, str, dict], ...] = (
     ("right_click_element", "POST", "/api/element/right_click", {"window_index": 0}),
     ("double_click_element", "POST", "/api/element/double_click", {"window_index": 0}),
     ("drag", "POST", "/api/drag", {"from": {"x": 20, "y": 20}, "to": {"x": 120, "y": 120}}),
+    # scroll is not implemented by the Linux adapter; the scene records that honestly.
     ("scroll", "POST", "/api/action", {"action": "scroll", "value": "-3"}),
     ("type_text", "POST", "/api/type_and_observe", {"text": "echo sim"}),
     ("press_key", "POST", "/api/key_and_observe", {"keys": "Return"}),
-    ("wait_for", "POST", "/api/wait_for", {"timeout_ms": 200}),
+    ("wait_for", "POST", "/api/wait_for", {"any_of": [{"role": "terminal"}], "timeout_ms": 200}),
 )
 
 

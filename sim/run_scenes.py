@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import os
+import urllib.parse
 import time
 import urllib.request
 from pathlib import Path
@@ -178,7 +179,18 @@ def main() -> int:
                 payload = dict(scene.payload)
                 if element and route.startswith("/api/element/") and "window_index" not in payload:
                     payload.setdefault("element", element)
-                data = None if verb == "GET" else json.dumps(payload).encode()
+                if verb == "GET":
+                    if payload:
+                        route += ("&" if "?" in route else "?") + urllib.parse.urlencode(payload)
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{oso_port}{route}", method="GET",
+                        headers={"Content-Type": "application/json"})
+                else:
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{oso_port}{route}", data=json.dumps(payload).encode(),
+                        method="POST", headers={"Content-Type": "application/json"})
+                if False:
+                    pass
                 request = urllib.request.Request(
                     f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
                     headers={"Content-Type": "application/json"})
