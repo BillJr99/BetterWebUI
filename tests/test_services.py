@@ -586,6 +586,70 @@ class TestServicesRoutes:
         assert entry["step"] == "→ click(x=12)"
         assert entry["finished"] is True
 
+    def test_real_autogui_frames_fill_step_and_approval(self, app_client):
+        """The shapes api.py actually serializes: {seq, kind, content, data}."""
+        from services import session
+
+        async def stream(task_id):
+            # A confirm_countdown carries its tool name under data, not content.
+            yield 'data: {"seq":0,"kind":"confirm_countdown","content":"Executing click in 5s…","data":{"tool_name":"click","call_id":"c1"}}'
+            yield 'data: {"seq":1,"kind":"approval_request","content":"Waiting for approval.","data":{"approval_id":"a-9","tool_name":"shell_run","args":{"command":"rm -rf /"},"reason":"It wants a shell."}}'
+            yield 'data: {"seq":2,"kind":"done","content":"Agent stopped.","data":{"finish_reason":"denied"}}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-real"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "shell"})
+        entry = session.live_tasks.get("gui-real")
+        assert entry["status"] == "waiting_approval", entry
+        assert entry["step"] == "Waiting for your decision."
+        assert entry["approval"]["approval_id"] == "a-9"
+        assert entry["approval"]["tool_name"] == "shell_run"
+        assert entry["approval"]["args"]["command"] == "rm -rf /"
+        assert entry["approval"]["reason"] == "It wants a shell."
+
+    def test_pause_and_resume_frames_update_status(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"seq":0,"kind":"paused","content":"Paused by the user."}'
+            yield 'data: {"seq":1,"kind":"resumed","content":"Resumed."}'
+            yield 'data: {"seq":2,"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-pause"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "pause"})
+        # The last frame wins: resumed sets running, then done ends the task.
+        entry = session.live_tasks.get("gui-pause")
+        assert entry["status"] == "done"
+        assert entry.get("paused", False) is False
+        assert entry["finished"] is True
+
+    def test_a_paused_frame_alone_pauses_the_panel(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"seq":0,"kind":"tool_call","content":"→ click(x=12)"}'
+            yield 'data: {"seq":1,"kind":"paused","content":"Paused by the user."}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-paused"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "pause"})
+        entry = session.live_tasks.get("gui-paused")
+        assert entry["status"] == "paused"
+        assert entry["step"] == "Paused by the user."
+
     def test_autogui_start_task_model_not_forwarded(self, app_client, agui_stream):
         """Regression: the route must always pass model=None to start_task.
 

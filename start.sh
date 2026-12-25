@@ -5,6 +5,9 @@
 # Services started by this script are stopped automatically on exit.
 
 set -e
+# The service key is a secret file. A tight umask means anything else this
+# script writes during setup cannot be group or world readable by accident.
+umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 REPO_ROOT="$(pwd)"

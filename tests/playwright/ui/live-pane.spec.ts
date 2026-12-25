@@ -10,6 +10,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import { test, expect, Page } from '../fixtures/session';
+import type { APIRequestContext } from '@playwright/test';
 
 let mock: ChildProcess | null = null;
 
@@ -47,8 +48,11 @@ async function startTask(page: Page, task: string): Promise<void> {
 }
 
 test('a chat turn starts a task and the pane follows it', async ({ page, request }) => {
-  // BWUI_TEST_MODE=1 makes the mock model emit one autogui_task tool call.
-  await request.post('/api/test/mock-chat', { data: { enabled: true } });
+  // The mock model answers with one real autogui_task tool call, so the chat
+  // path (not a direct service route) is what starts the task.
+  await request.post('/api/test/mock-chat', {
+    data: { enabled: true, tool: { tool: 'autogui_task', args: { task: 'drive the desktop' } } },
+  });
   await openPane(page);
   await startTask(page, 'drive the desktop: open the mock window');
 
@@ -70,32 +74,56 @@ test('the waiting approval shows the real tool, arguments and reason', async ({ 
   await expect(page.locator('#live-deny')).toBeEnabled();
 });
 
-test('pause, resume, stop and redirect each reach AutoGUI once', async ({ page, request }) => {
-  const start = await request.post('/api/services/autogui/task', {
-    data: { task: 'pause the mock', dry_run: true },
-  });
-  const body: unknown = await start.json();
-  const taskId = typeof body === 'object' && body !== null && 'task_id' in body
-    ? String(body.task_id)
-    : '';
-  expect(taskId).toBeTruthy();
+/** The mock's call counters, so a control can be shown to have reached AutoGUI once. */
+async function autoGuiCalls(request: APIRequestContext): Promise<Record<string, number>> {
+  const r = await request.get('http://127.0.0.1:8002/api/calls');
+  return (await r.json()).calls ?? {};
+}
 
+async function startMockTask(request: APIRequestContext): Promise<void> {
+  await request.post('/api/services/autogui/task', { data: { task: 'mock task', dry_run: true } });
+}
+
+test('pause, resume, stop and redirect each reach AutoGUI once', async ({ page, request }) => {
+  await startMockTask(request);
   await openPane(page);
   await expect(page.locator('#live-pause')).toBeEnabled({ timeout: 30_000 });
 
-  const steps: Array<[string, string]> = [
-    ['live-pause', 'paused'],
-    ['live-resume', 'running'],
-    ['live-stop', 'stopped'],
+  // [control id, status the panel shows, the name the mock counts]
+  const steps: Array<[string, string, string]> = [
+    ['live-pause', 'paused', 'pause'],
+    ['live-resume', 'running', 'resume'],
+    ['live-stop', 'stopped', 'stop'],
   ];
-  for (const [control, status] of steps) {
+  for (const [control, status, counted] of steps) {
+    const before = await autoGuiCalls(request);
     await page.locator(`#${control}`).click();
     await expect(page.locator('#live-status')).toHaveText(status, { timeout: 15_000 });
+    // Exactly one call for that control: no double wiring, no retry storm.
+    const expected = (before[counted] ?? 0) + 1;
+    await expect.poll(async () => (await autoGuiCalls(request))[counted]).toBe(expected);
   }
 
+  const beforeRedirect = await autoGuiCalls(request);
   await page.locator('#live-redirect-text').fill('do this instead');
   await page.locator('#live-redirect-send').click();
   await expect(page.locator('#live-redirect-text')).toHaveValue('');
+  await expect.poll(async () => (await autoGuiCalls(request)).redirect)
+    .toBe((beforeRedirect.redirect ?? 0) + 1);
+});
+
+test('a refusal from AutoGUI is shown and the old state stays', async ({ page, request }) => {
+  await startMockTask(request);
+  // Arm the mock: its next control call answers with AutoGUI's refusal envelope.
+  await request.get('http://127.0.0.1:8002/api/refuse-next');
+  await openPane(page);
+  await expect(page.locator('#live-pause')).toBeEnabled({ timeout: 30_000 });
+
+  await page.locator('#live-pause').click();
+  await expect(page.locator('#live-message')).toContainText('not allowed', { timeout: 15_000 });
+  // The status must not claim a pause that did not happen; the next poll says
+  // what the server really holds.
+  await expect(page.locator('#live-status')).not.toHaveText('paused', { timeout: 15_000 });
 });
 
 test('the pane works at a phone width', async ({ page, request }) => {

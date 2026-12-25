@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Print a fresh sign-in URL for a running BetterWebUI server (contract K).
 
-The browser cannot get in without a session cookie, and no route hands out a
-one-time code. This script asks the running server for a new code over HTTP,
-sending the service key so the request is allowed, and prints the URL to open.
+The browser cannot get in without a session cookie, and no public route hands
+out a one-time code. This script asks the running server for a new code with a
+POST that carries the service key, which is the only credential, and prints the
+URL to open.
 
   python3 scripts/new_session_url.py                 # http://127.0.0.1:8765
   python3 scripts/new_session_url.py --base-url URL
@@ -25,9 +26,17 @@ from services.service_key import KEY_HEADER, ServiceKeyError, load_service_key  
 
 
 def new_code(base_url: str) -> str:
+    """Ask the running server for a fresh one-time code.
+
+    POST, not GET: minting a code changes server state, and a GET would leave
+    the request line (and so the fact that a code was requested) in an access
+    log. The key rides in the header, which is the only credential.
+    """
     request = urllib.request.Request(
         base_url.rstrip("/") + "/api/session/code",
-        headers={KEY_HEADER: load_service_key()},
+        data=b"{}",
+        method="POST",
+        headers={KEY_HEADER: load_service_key(), "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         import json

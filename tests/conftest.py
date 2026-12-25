@@ -98,8 +98,10 @@ def client(isolated_dirs):
 
     with patch("app.mcp_manager.reconcile", new_callable=AsyncMock):
         with TestClient(app, raise_server_exceptions=True) as c:
+            # Mint the code with the key, then drop the key and keep only the
+            # cookie, which is what a browser holds.
             c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
-            code = c.get("/api/session/code").json().get("code", "")
+            code = c.post("/api/session/code").json().get("code", "")
             c.post("/api/session/redeem", json={"code": code})
             c.headers.pop("X-Service-Key", None)
             c.headers["Origin"] = "http://testserver"

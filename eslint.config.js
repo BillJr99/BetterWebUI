@@ -77,6 +77,7 @@ const appGlobals = {
   friendlyError: "readonly",
   fillTemplate: "readonly",
   parseSSEBlock: "readonly",
+  signinCodeFromHash: "readonly",
   // static/browser-store.js
   bws: "readonly",
 };

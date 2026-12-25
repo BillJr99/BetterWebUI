@@ -30,12 +30,14 @@ export async function signedInContext(baseURL: string): Promise<APIRequestContex
   if (!SERVICE_KEY) {
     throw new Error('GUI_SERVICE_KEY is not set; the Playwright setup cannot sign in');
   }
-  const codeRes = await ctx.get('/api/session/code', {
+  // Minting a code changes server state, so it is a POST that carries the key.
+  const codeRes = await ctx.post('/api/session/code', {
     headers: { 'X-Service-Key': SERVICE_KEY },
+    data: {},
   });
   if (!codeRes.ok()) {
     await ctx.dispose();
-    throw new Error(`GET /api/session/code -> ${codeRes.status()}`);
+    throw new Error(`POST /api/session/code -> ${codeRes.status()}`);
   }
   const code = (await codeRes.json()).code ?? '';
   const redeemRes = await ctx.post('/api/session/redeem', { data: { code } });
@@ -46,3 +48,4 @@ export async function signedInContext(baseURL: string): Promise<APIRequestContex
   cached = { baseURL, ctx };
   return ctx;
 }
+<longcat_arg_value>

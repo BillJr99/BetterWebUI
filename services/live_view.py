@@ -10,13 +10,14 @@ panel can pause, stop and answer a risky step, so a remote client must not.
 from __future__ import annotations
 
 import time
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from services import session
 from services.clients import get_autogui_client
-from services.service_key import host_allowed
+from services.service_key import host_allowed, split_host
 
 router = APIRouter()
 
@@ -28,8 +29,7 @@ _picture_at: dict[str, float] = {}
 def _require_panel_caller(request: Request) -> None:
     """Local caller, and a loopback Host: the panel is the operator's browser."""
     session._require_local_caller(request)
-    host = request.headers.get("host", "").split(":")[0]
-    if not host_allowed(host):
+    if not host_allowed(split_host(request.headers.get("host", ""))):
         raise HTTPException(403, "This endpoint is limited to local callers.")
 
 
@@ -62,18 +62,57 @@ async def live_picture(task_id: str, request: Request, window_index: int | None 
     return result
 
 
-async def _proxy(name: str, **kwargs: object) -> dict:
-    """Call one AutoGUI client method by name; the routes all look the same."""
-    return await getattr(get_autogui_client(), name)(**kwargs)  # type: ignore[attr-defined]
+async def _proxy(name: str, **kwargs: object) -> object:
+    """Call one AutoGUI client method by name; the routes all look the same.
+
+    A non-2xx answer is returned, not raised past the route: the route has to
+    see it to report a refusal rather than showing success.
+    """
+    client = get_autogui_client()
+    method = getattr(client, name)
+    try:
+        return await method(**kwargs)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
+
+
+def refused(result: object) -> Optional[str]:
+    """The reason AutoGUI refused, or None when it agreed.
+
+    AutoGUI's envelope is ``{"ok": false, "error": {"code", "message"}}``
+    (api.py), so the message is read out of that nested object. The same shape
+    under ``result`` counts too, because BetterWebUI wraps what the sibling
+    returned. Nothing else is read as a refusal.
+    """
+    if not isinstance(result, dict):
+        return None
+    for candidate in (result, result.get("result")):
+        if not isinstance(candidate, dict) or candidate.get("ok") is not False:
+            continue
+        error = candidate.get("error")
+        if isinstance(error, dict):
+            message = error.get("message") or error.get("code")
+            if message:
+                return str(message)
+        elif error:
+            return str(error)
+        detail = candidate.get("detail")
+        if detail:
+            return str(detail)
+    return None
 
 
 @router.post("/api/services/autogui/task/{task_id}/pause")
 async def pause_task(task_id: str, request: Request) -> dict:
     _require_panel_caller(request)
-    try:
-        result = await _proxy("pause_task", task_id=task_id)
-    except Exception as exc:
-        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
+    result = await _proxy("pause_task", task_id=task_id)
+    reason = refused(result)
+    if reason:
+        # A refusal leaves the panel's old state alone; the next poll shows the
+        # truth and the message says why.
+        return {"ok": False, "error": reason}
     session.live_tasks.set(task_id, paused=True, status="paused")
     return {"ok": True, "result": result}
 
@@ -81,10 +120,10 @@ async def pause_task(task_id: str, request: Request) -> dict:
 @router.post("/api/services/autogui/task/{task_id}/resume")
 async def resume_task(task_id: str, request: Request) -> dict:
     _require_panel_caller(request)
-    try:
-        result = await _proxy("resume_task", task_id=task_id)
-    except Exception as exc:
-        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
+    result = await _proxy("resume_task", task_id=task_id)
+    reason = refused(result)
+    if reason:
+        return {"ok": False, "error": reason}
     session.live_tasks.set(task_id, paused=False, status="running")
     return {"ok": True, "result": result}
 
@@ -92,10 +131,10 @@ async def resume_task(task_id: str, request: Request) -> dict:
 @router.post("/api/services/autogui/task/{task_id}/stop")
 async def stop_task(task_id: str, request: Request) -> dict:
     _require_panel_caller(request)
-    try:
-        result = await _proxy("stop_task", task_id=task_id)
-    except Exception as exc:
-        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
+    result = await _proxy("stop_task", task_id=task_id)
+    reason = refused(result)
+    if reason:
+        return {"ok": False, "error": reason}
     session.live_tasks.set(task_id, finished=True, status="stopped", approval=None)
     return {"ok": True, "result": result}
 
@@ -106,10 +145,10 @@ async def redirect_task(task_id: str, body: dict, request: Request) -> dict:
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(422, "redirect needs non-empty 'text'.")
     _require_panel_caller(request)
-    try:
-        result = await _proxy("redirect_task", task_id=task_id, text=text)
-    except Exception as exc:
-        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
+    result = await _proxy("redirect_task", task_id=task_id, text=text)
+    reason = refused(result)
+    if reason:
+        return {"ok": False, "error": reason}
     return {"ok": True, "result": result}
 
 
@@ -122,17 +161,18 @@ class ApproveStepIn(BaseModel):
 async def approve_step(task_id: str, a: ApproveStepIn, request: Request) -> dict:
     """Answer exactly one waiting approval step, once (contract A and V)."""
     _require_panel_caller(request)
-    try:
-        result = await _proxy(
-            "approve_step",
-            task_id=task_id,
-            approval_id=a.approval_id,
-            approved=a.approved,
-        )
-    except Exception as exc:
-        raise HTTPException(503, f"AutoGUI is enabled but could not be reached. ({exc})") from exc
-    if isinstance(result, dict) and result.get("error"):
-        raise HTTPException(409, result["error"])
+    result = await _proxy(
+        "approve_step",
+        task_id=task_id,
+        approval_id=a.approval_id,
+        approved=a.approved,
+    )
+    reason = refused(result)
+    if reason:
+        # The step is still waiting: keep it on screen so the operator can
+        # answer again or deny it, instead of showing a success that did not
+        # happen.
+        return {"ok": False, "error": reason}
     session.live_tasks.set(task_id, approval=None, status="running", paused=False)
     return {"ok": True, "result": result}
 

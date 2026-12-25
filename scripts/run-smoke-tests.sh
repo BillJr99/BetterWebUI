@@ -24,7 +24,9 @@ SERVICE_KEY="${GUI_SERVICE_KEY:-}"
 
 AUTH=()
 if [[ -n "$SERVICE_KEY" ]]; then
-    CODE=$(curl -sf -H "X-Service-Key: $SERVICE_KEY" "$BASE/api/session/code" \
+    # Minting a code changes server state, so it is a POST that carries the key.
+    CODE=$(curl -sf -X POST -H "X-Service-Key: $SERVICE_KEY" \
+        -H "Content-Type: application/json" -d '{}' "$BASE/api/session/code" \
         | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || fail "could not get a sign-in code"
     curl -sf -c "$COOKIE_JAR" -X POST "$BASE/api/session/redeem" \
         -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}" >/dev/null \

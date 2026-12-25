@@ -1042,10 +1042,10 @@ class TestErrorEnvelopes:
         with patch.object(app_module.mcp_manager, "status", side_effect=RuntimeError("boom")):
             with patch("app.mcp_manager.reconcile", new_callable=AsyncMock):
                 with TestClient(app_module.app, raise_server_exceptions=False) as c:
-                    # The session cookie a browser holds (contract K). The code
-                    # route needs the key, like scripts/new_session_url.py.
+                    # The session cookie a browser holds (contract K). Minting a
+                    # code is a POST with the key, like new_session_url.py does.
                     c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
-                    code = c.get("/api/session/code").json().get("code", "")
+                    code = c.post("/api/session/code").json().get("code", "")
                     c.post("/api/session/redeem", json={"code": code})
                     c.headers.pop("X-Service-Key", None)
                     c.headers["Origin"] = "http://testserver"

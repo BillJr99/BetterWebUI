@@ -30,7 +30,9 @@ logger = logging.getLogger("betterwebui.auth")
 
 #: Paths that never need the key. The shell's own page is here because the
 #: browser loads it before it holds a session cookie; ``/static/`` is a prefix.
-PUBLIC_PATHS = frozenset({"/api/healthz", "/api/session/redeem", "/api/session/code"})
+#: There is deliberately no code route here: a one-time code is printed at
+#: start and spent by the page, never handed out by a GET.
+PUBLIC_PATHS = frozenset({"/api/healthz", "/api/session/redeem"})
 ROOT_PATHS = frozenset({"/", "/index.html"})
 #: Only the static assets are public without a session. ``/uploads/`` holds the
 #: operator's own files, so it needs the key or the session cookie like any
@@ -177,7 +179,12 @@ def _cookie_accepted(request: Request) -> bool:
 
 
 def new_session_code() -> str:
-    """Store a one-time code and return it. The start URL prints it; no route reads it."""
+    """Store a one-time code and return it.
+
+    Called only by the startup path, which prints the sign-in link once. No
+    route mints a code: a GET that handed one out would let any program with
+    the port take a session, which is the hole the review closed.
+    """
     code = secrets.token_urlsafe(24)
     _prune_codes()
     _pending_codes[code] = time.monotonic()
@@ -197,3 +204,18 @@ def _prune_codes() -> None:
     now = time.monotonic()
     for code in [c for c, at in _pending_codes.items() if now - at > _code_ttl]:
         _pending_codes.pop(code, None)
+
+
+def printed_signin_url(base_url: str) -> Optional[str]:
+    """The one sign-in link the start-up path prints, with a fresh code.
+
+    The code rides in the URL fragment, so it is never sent to the server and
+    never lands in a Referer header or a proxy log. Returns ``None`` when no
+    code could be minted, so a failure leaves no stale link behind.
+    """
+    try:
+        code = new_session_code()
+    except Exception:  # pragma: no cover - secrets only fails without entropy
+        logger.warning("Could not mint a sign-in code", exc_info=True)
+        return None
+    return f"{base_url.rstrip('/')}/#code={code}"

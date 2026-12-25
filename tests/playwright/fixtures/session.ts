@@ -23,8 +23,10 @@ const test = baseTest.extend<{ request: APIRequestContext }>({
       extraHTTPHeaders: { Origin: BWUI_URL },
     });
     if (SERVICE_KEY) {
-      const codeRes = await ctx.get('/api/session/code', {
+      // Minting a code changes server state, so it is a POST that carries the key.
+      const codeRes = await ctx.post('/api/session/code', {
         headers: { 'X-Service-Key': SERVICE_KEY },
+        data: {},
       });
       if (codeRes.ok()) {
         const code = (await codeRes.json()).code ?? '';

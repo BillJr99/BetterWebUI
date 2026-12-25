@@ -54,7 +54,9 @@ wait_for() {
         fi
         if [[ -n "$key" ]]; then
             local code
-            code=$(curl -sf -H "X-Service-Key: $key" "$origin/api/session/code" \
+            code=$(curl -sf -X POST -H "X-Service-Key: $key" \
+                -H "Content-Type: application/json" -d '{}' \
+                "$origin/api/session/code" \
                 | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
             if [[ -n "$code" ]]; then
                 curl -sf -c "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" -X POST "$origin/api/session/redeem" \

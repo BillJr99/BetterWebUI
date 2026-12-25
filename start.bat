@@ -102,10 +102,15 @@ if "%PORT%"==""        set PORT=8765
 REM ── Service key (contract K) ────────────────────────────────────────────────
 REM BetterWebUI creates its own key at first start and hands it to the services
 REM it launches. The key is never printed.
+<longcat_arg_value>
 set KEY_FILE=%~dp0local-keys\service.key
 if not exist "%KEY_FILE%" (
     python "%~dp0scripts\generate_service_key.py" --path "%KEY_FILE%"
 )
+REM Windows has no chmod. Best effort: give the current user only, and warn
+REM rather than fail when icacls is unavailable (the README says the same).
+icacls "%KEY_FILE%" /inheritance:r /grant:r "%USERNAME%:F" >nul 2>&1
+if errorlevel 1 echo   note: could not tighten permissions on %KEY_FILE%
 set GUI_SERVICE_KEY_FILE=%KEY_FILE%
 
 REM ── Derive service base-URLs for BetterWebUI ──────────────────────────────────

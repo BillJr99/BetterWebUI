@@ -119,8 +119,12 @@ wait_for() {
     if [[ "$url" == *"/api/health" && -n "${GUI_SERVICE_KEY:-}" ]]; then
         local origin
         origin="$(echo "$url" | sed -E 's#(https?://[^/]+).*#\1#')"
+        # Minting a code is a POST: it changes server state, and the key in the
+        # header is the only credential.
         local code
-        code=$(curl -sf -H "X-Service-Key: $GUI_SERVICE_KEY" "$origin/api/session/code" \
+        code=$(curl -sf -X POST -H "X-Service-Key: $GUI_SERVICE_KEY" \
+            -H "Content-Type: application/json" -d '{}' \
+            "$origin/api/session/code" \
             | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
         if [[ -n "$code" ]]; then
             curl -sf -c "${TMPDIR:-/tmp}/bwui-wait-cookies.txt" -X POST "$origin/api/session/redeem" \
@@ -362,7 +366,8 @@ if [[ -z "${GUI_SERVICE_KEY:-}" && -n "${GUI_SERVICE_KEY_FILE:-}" ]]; then
 fi
 if [[ -n "${GUI_SERVICE_KEY:-}" ]]; then
     BWUI_ORIGIN="http://localhost:$BWUI_PORT"
-    CODE=$(curl -sf -H "X-Service-Key: $GUI_SERVICE_KEY" \
+    CODE=$(curl -sf -X POST -H "X-Service-Key: $GUI_SERVICE_KEY" \
+        -H "Content-Type: application/json" -d '{}' \
         "http://localhost:$BWUI_PORT/api/session/code" \
         | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") \
         || err "Could not get a sign-in code from BetterWebUI"

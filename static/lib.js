@@ -96,7 +96,18 @@
     return { event: eventName, data: dataStr };
   }
 
-  const lib = { escape, humanLabelForTool, friendlyError, fillTemplate, parseSSEBlock };
+  // The one-time sign-in code from the printed link's fragment (`#code=...`).
+  // Only a fragment that starts with `code=` counts: a `?code=` in the query
+  // would already have been sent to the server and logged, which is exactly
+  // what putting it after the `#` avoids.
+  function signinCodeFromHash(hash) {
+    const marker = "#code=";
+    if (!String(hash || "").startsWith(marker)) return null;
+    const code = decodeURIComponent(String(hash).slice(marker.length).split("&")[0]).trim();
+    return code || null;
+  }
+
+  const lib = { escape, humanLabelForTool, friendlyError, fillTemplate, parseSSEBlock, signinCodeFromHash };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = lib; // Node (unit tests)

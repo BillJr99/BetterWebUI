@@ -41,7 +41,7 @@ from services import sse_proxy as _sse_proxy_module
 from services import storage as _storage_module
 from services import transient as _transient_module
 from services.auth import ServiceKeyMiddleware  # noqa: F401
-from services.auth import new_session_code as _new_session_code  # noqa: F401
+from services.auth import printed_signin_url as auth_printed_signin_url  # noqa: F401
 
 # ---------------------------------------------------------------------------
 # Re-exports (import compatibility). Everything below used to be defined in
@@ -208,11 +208,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # `python scripts/new_session_url.py`. The code rides in the fragment, so it
     # stays out of logs and Referer headers.
     try:
-        logging.getLogger("betterwebui").info(
-            "Open this link to sign in: http://127.0.0.1:%s/#code=%s",
-            os.environ.get("PORT", "8765"),
-            _new_session_code(),
-        )
+        url = auth_printed_signin_url(f"http://127.0.0.1:{os.environ.get('PORT', '8765')}")
+        if url:
+            logging.getLogger("betterwebui").info("Open this link to sign in: %s", url)
+        else:
+            logging.getLogger("betterwebui").warning(
+                "Could not print a sign-in link; run python3 scripts/new_session_url.py"
+            )
     except Exception as exc:
         logging.getLogger("betterwebui").warning("Could not print a sign-in link: %s", exc)
     # ── startup ────────────────────────────────────────────────────────────

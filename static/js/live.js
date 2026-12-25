@@ -6,7 +6,7 @@
 // renders; all text from the server is set with textContent or as an image
 // source, never innerHTML.
 import { api } from "./api.js";
-import { $, state } from "./state.js";
+import { state } from "./state.js";
 import { updateRightRailVisibility } from "./panels.js";
 
 const PICTURE_INTERVAL_MS = 1000;
@@ -153,66 +153,63 @@ export function stopPolling() {
 
 function wire() {
   // The pane's toggle button is wired in main.js, next to the plan and files
-  // toggles, so each control has exactly one listener.
-  $("live-pane-close")?.addEventListener("click", () => setLivePaneVisible(false));
-  $("live-approve")?.addEventListener("click", async () => {
+  // toggles, so each control has exactly one listener. Every id here goes
+  // through getElementById: `$` is document.querySelector, which needs a '#'.
+  el("live-pane-close")?.addEventListener("click", () => setLivePaneVisible(false));
+  el("live-approve")?.addEventListener("click", async () => {
     if (!lastApprovalId) return;
     const result = await post("/approve-step", { approval_id: lastApprovalId, approved: true });
-    if (accepted(result)) {
-      lastApprovalId = null;
-    } else {
-      // AutoGUI refused (409, or an error envelope): keep showing the step.
+    if (!accepted(result)) {
+      // AutoGUI refused (409, or an error envelope): the old state stays on
+      // screen and the refusal is said out loud rather than shown as success.
       setMessage("AutoGUI refused that decision. The step is still waiting.");
+      await refresh();
       return;
     }
+    lastApprovalId = null;
     await refresh();
   });
-  $("live-deny")?.addEventListener("click", async () => {
+  el("live-deny")?.addEventListener("click", async () => {
     if (!lastApprovalId) return;
     const result = await post("/approve-step", { approval_id: lastApprovalId, approved: false });
-    if (accepted(result)) {
-      lastApprovalId = null;
-    } else {
+    if (!accepted(result)) {
       setMessage("AutoGUI refused that decision. The step is still waiting.");
+      await refresh();
       return;
     }
+    lastApprovalId = null;
     await refresh();
   });
-  $("live-pause")?.addEventListener("click", async () => {
-    const result = await post("/pause");
-    if (accepted(result)) setText("live-status", "paused");
+  el("live-pause")?.addEventListener("click", async () => {
+    if (await post("/pause")) setText("live-status", "paused");
   });
-  $("live-resume")?.addEventListener("click", async () => {
-    const result = await post("/resume");
-    if (accepted(result)) setText("live-status", "running");
+  el("live-resume")?.addEventListener("click", async () => {
+    if (await post("/resume")) setText("live-status", "running");
   });
-  $("live-stop")?.addEventListener("click", async () => {
-    const result = await post("/stop");
-    if (accepted(result)) setText("live-status", "stopped");
+  el("live-stop")?.addEventListener("click", async () => {
+    if (await post("/stop")) setText("live-status", "stopped");
   });
-  $("live-redirect-send")?.addEventListener("click", async () => {
-    const input = $("live-redirect-text");
+  el("live-redirect-send")?.addEventListener("click", async () => {
+    const input = el("live-redirect-text");
     const text = input ? input.value.trim() : "";
     if (!text) return;
-    const result = await post("/redirect", { text });
-    if (accepted(result) && input) input.value = "";
+    if (await post("/redirect", { text })) {
+      if (input) input.value = "";
+      setMessage("");
+    }
   });
 }
 
 export function setLivePaneVisible(on) {
   state.livePaneVisible = on;
-  const pane = $("live-pane");
+  const pane = el("live-pane");
   if (pane) pane.hidden = !on;
-  const btn = $("toggle-live-btn");
+  const btn = el("toggle-live-btn");
   if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
   updateRightRailVisibility();
-  // Closing the pane stops the picture timer; opening it starts one. The state
-  // timer follows the pane so a closed pane costs nothing.
-  if (on) {
-    if (taskId) startPolling();
-  } else {
-    stopPolling();
-  }
+  // Opening the pane always polls again, even after it was closed: reopening is
+  // the moment a stale picture would otherwise sit on screen for a full second.
+  if (on && taskId) startPolling();
 }
 
 export function initLivePanel() {

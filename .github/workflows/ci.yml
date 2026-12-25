@@ -81,7 +81,9 @@ jobs:
 
       - name: Session cookie (the browser's proof, contract K)
         run: |
-          CODE=$(curl -sf -H "X-Service-Key: $GUI_SERVICE_KEY" \
+          # Minting a code changes server state, so it is a POST carrying the key.
+          CODE=$(curl -sf -X POST -H "X-Service-Key: $GUI_SERVICE_KEY" \
+            -H "Content-Type: application/json" -d '{}' \
             http://127.0.0.1:8765/api/session/code \
             | python3 -c "import sys,json; print(json.load(sys.stdin)['code'])")
           curl -sf -c /tmp/bwui-cookies.txt -X POST http://127.0.0.1:8765/api/session/redeem \

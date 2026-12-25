@@ -85,11 +85,15 @@ in this repository's root, is gitignored, and is created on first start.
 The browser never sees it. At start the server prints one sign-in link, and the
 page spends the code in its fragment for an HttpOnly, SameSite=Strict session
 cookie (`/api/session/redeem`). The cookie is accepted only for a request that
-carries this server's own Origin or Referer. `/api/session/code` mints a fresh
-code for a caller that already holds the key, which is what
-`python3 scripts/new_session_url.py` runs when the printed link is lost. Every
-other route needs the header; `/api/healthz` is the one route that answers
-without it.
+carries this server's own Origin or Referer.
+
+A lost printed link is recoverable from the shell:
+`python3 scripts/new_session_url.py` POSTs to `/api/session/code` with the key
+in the header and prints a fresh link. That route is the only one that can mint
+a code, it needs the key, and it is a POST because minting a code changes server
+state. No other route hands out a code or a session. Every other route needs the
+header or the cookie; `/api/healthz` is the one route that answers without
+either, and it says only `{"ok":true,"auth":"required"}`.
 
 Missing or wrong key: `401 {"ok":false,"error":{"code":"Unauthorized"}}`.
 

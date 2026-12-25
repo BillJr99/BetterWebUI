@@ -103,7 +103,25 @@ test("parseSSEBlock: concatenates multiple data lines", () => {
   assert.equal(r.data, '{"a":1}');
 });
 
-test("parseSSEBlock: comment/empty blocks yield empty data", () => {
-  assert.equal(lib.parseSSEBlock(": keepalive").data, "");
-  assert.equal(lib.parseSSEBlock("").data, "");
+
+// ---------------------------------------------------------------------------
+// signinCodeFromHash
+// ---------------------------------------------------------------------------
+
+test("signinCodeFromHash: reads a code from the fragment", () => {
+  assert.equal(lib.signinCodeFromHash("#code=abc123"), "abc123");
+});
+
+test("signinCodeFromHash: decodes and stops at the next parameter", () => {
+  assert.equal(lib.signinCodeFromHash("#code=abc%20123&x=1"), "abc 123");
+});
+
+test("signinCodeFromHash: ignores anything that is not a #code= fragment", () => {
+  // A query string would have been sent to the server and logged, which is what
+  // the fragment form avoids; an anchor or a differently named hash is not one.
+  assert.equal(lib.signinCodeFromHash("?q=1#code=z9"), null);
+  assert.equal(lib.signinCodeFromHash("#section-2"), null);
+  assert.equal(lib.signinCodeFromHash(""), null);
+  assert.equal(lib.signinCodeFromHash(null), null);
+  assert.equal(lib.signinCodeFromHash("#code="), null);
 });

@@ -294,6 +294,50 @@ class TestHostAllowList:
         monkeypatch.setenv("BETTERWEBUI_ALLOWED_HOSTS", "bwui.internal")
         assert sk.host_allowed("bwui.internal") is True
 
+    def test_split_host_handles_every_spelling(self, key_env):
+        """``[::1]:8765`` is the one form a plain split on ':' gets wrong."""
+        import services.service_key as sk
+
+        assert sk.split_host("[::1]:8765") == "::1"
+        assert sk.split_host("[::1]") == "::1"
+        assert sk.split_host("localhost:8765") == "localhost"
+        assert sk.split_host("bwui.internal") == "bwui.internal"
+        assert sk.split_host("") == ""
+
+    def test_a_bracketed_loopback_host_is_allowed(self, key_env):
+        import services.service_key as sk
+
+        assert sk.host_allowed(sk.split_host("[::1]:8765")) is True
+
+
+class TestHealthz:
+    """Liveness answers without a key, and says nothing else (contract K)."""
+
+    def test_healthz_says_only_that_auth_is_required(self, key_env):
+        from app import app as full_app
+
+        body = TestClient(full_app).get("/api/healthz").json()
+        assert body == {"ok": True, "auth": "required"}
+
+    def test_healthz_with_the_key_reports_ok(self, key_env):
+        from app import app as full_app
+
+        c = TestClient(full_app)
+        body = c.get("/api/healthz", headers={"X-Service-Key": MADE_UP_KEY}).json()
+        assert body == {"ok": True, "auth": "ok"}
+
+    def test_healthz_does_not_leak_details_without_a_key(self, tmp_path, monkeypatch):
+        import services.service_key as sk
+
+        monkeypatch.delenv("GUI_SERVICE_KEY", raising=False)
+        monkeypatch.delenv("GUI_SERVICE_KEY_FILE", raising=False)
+        monkeypatch.setattr(sk, "candidate_paths", lambda: [tmp_path / "absent.key"])
+        monkeypatch.setattr(sk, "_env_key", None)
+        monkeypatch.setattr(sk, "_file_key", None)
+        from app import app as full_app
+
+        assert TestClient(full_app).get("/api/healthz").json() == {"ok": True, "auth": "required"}
+
 
 class TestGate:
     def test_healthz_needs_no_key(self, key_env):
@@ -395,8 +439,9 @@ class TestSessionCookie:
                 auth.set_session_cookie(response)
             return response
 
-        # The keyed code route scripts/new_session_url.py calls.
-        @app.get("/api/session/code")
+        # The keyed POST code route scripts/new_session_url.py calls. It is not a
+        # public path: the middleware demands the key before this runs.
+        @app.post("/api/session/code")
         async def code(request: Request):
             from services import auth, service_key
 
@@ -404,7 +449,7 @@ class TestSessionCookie:
                 service_key.request_key(request), service_key.load_service_key()
             ):
                 return JSONResponse(status_code=401, content={"ok": False})
-            return {"code": auth.new_session_code()}
+            return {"ok": True, "code": auth.new_session_code()}
 
         app.new_session_code = new_session_code  # type: ignore[attr-defined]
         return app
@@ -474,10 +519,13 @@ class TestSessionCookie:
         r = c.get("/uploads/report.txt")
         assert r.status_code == 401
 
-    def test_a_code_route_needs_the_key(self, app):
+    def test_a_code_route_needs_the_key_and_is_not_a_get(self, app):
+        """Minting a code is state-changing and key-gated; it is not an open GET."""
         c = TestClient(app)
-        assert c.get("/api/session/code").status_code == 401
-        r = c.get("/api/session/code", headers={"X-Service-Key": MADE_UP_KEY})
+        # The route is a POST now, so a GET is a 405 before any credential check.
+        assert c.get("/api/session/code").status_code in (401, 405)
+        assert c.post("/api/session/code").status_code == 401
+        r = c.post("/api/session/code", headers={"X-Service-Key": MADE_UP_KEY})
         assert r.status_code == 200
         assert r.json()["code"]
 
@@ -501,6 +549,28 @@ class TestRouteWalk:
                 if method in ("HEAD", "OPTIONS"):
                     continue
                 r = c.request(method, path)
+                if r.status_code != 401:
+                    offenders.append((method, path, r.status_code))
+        assert offenders == [], offenders
+
+    def test_a_forged_cookie_opens_nothing(self, key_env):
+        """A made-up cookie must be exactly as useless as no cookie at all."""
+        from app import app as full_app
+        from services.auth import _PREFIXES, PUBLIC_PATHS, ROOT_PATHS, SESSION_COOKIE
+
+        open_paths = PUBLIC_PATHS | ROOT_PATHS
+        c = TestClient(full_app, raise_server_exceptions=False)
+        c.cookies.set(SESSION_COOKIE, "made-up-value")
+        offenders = []
+        for route in full_app.routes:
+            path = getattr(route, "path", "")
+            if not path.startswith("/api") or path in open_paths or path.startswith(_PREFIXES):
+                continue
+            methods = set(getattr(route, "methods", None) or {"GET"})
+            for method in methods:
+                if method in ("HEAD", "OPTIONS"):
+                    continue
+                r = c.request(method, path, headers={"Origin": "http://testserver"})
                 if r.status_code != 401:
                     offenders.append((method, path, r.status_code))
         assert offenders == [], offenders
@@ -621,12 +691,16 @@ class TestNewSessionUrl:
 
         def fake_open(request, timeout=0):
             seen["url"] = request.full_url
+            seen["method"] = getattr(request, "get_method", lambda: "")()
             seen["key"] = request.headers.get("X-service-key") or request.get_header("X-Service-Key")
             return Resp()
 
         monkeypatch.setattr(urllib.request, "urlopen", fake_open)
         assert nsu.main(["--base-url", "http://127.0.0.1:8765"]) == 0
         assert seen["url"] == "http://127.0.0.1:8765/api/session/code"
+        # Minting a code changes server state, so the script POSTs for it.
+        assert seen["method"] == "POST"
         assert seen["key"] == MADE_UP_KEY
+
         out = capsys.readouterr().out
         assert out.strip().endswith("/#code=the-code")

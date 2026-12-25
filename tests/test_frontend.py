@@ -394,5 +394,6 @@ class TestLibJs:
 
     def test_helpers_not_duplicated_in_app_js(self):
         for fn in ("function escape(", "function humanLabelForTool(",
-                   "function friendlyError(", "function fillTemplate("):
+                   "function friendlyError(", "function fillTemplate(",
+                   "function signinCodeFromHash("):
             assert fn not in APP_JS, f"Helper duplicated in app.js: {fn}"

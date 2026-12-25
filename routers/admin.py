@@ -240,28 +240,31 @@ async def memory_extract(body: MemoryExtractIn, request: Request) -> dict:
 # --- Health ---
 
 @router.get("/api/healthz")
-async def healthz() -> dict:
-    """The one route a client may call with no key (contract K)."""
+async def healthz(request: Request) -> dict:
+    """Liveness only, and never more than the contract allows (contract K).
+
+    Without the key this is ``{"ok":true,"auth":"required"}``; a caller holding
+    the key gets ``auth`` set to ``ok``. No other detail leaves this route.
+    """
     from services import service_key
 
-    try:
-        service_key.load_service_key()
-        return {"ok": True, "auth": "ok"}
-    except service_key.ServiceKeyError:
-        return {"ok": False, "auth": "required", "detail": "No service key yet."}
+    return service_key.healthz_body(request)
 
 
 class SessionRedeemIn(BaseModel):
     code: str
 
 
-@router.get("/api/session/code")
+@router.post("/api/session/code")
 async def session_code(request: Request) -> dict:
-    """A fresh one-time code, for a caller that already holds the service key.
+    """Mint a one-time code, for a caller that already holds the key.
 
-    ``scripts/new_session_url.py`` is the intended client: it sends the key, so
-    a program with the port but not the key still cannot mint a code. No page
-    calls this; the start URL is printed at start.
+    This is the only route that can hand out a code, and it is not a public
+    path: the middleware demands the key before the handler runs, and the
+    handler checks it again. It exists because a lost printed link has to be
+    recoverable, which is what ``scripts/new_session_url.py`` calls. It is a
+    POST because it changes server state (it stores a pending code) and
+    because a GET would put the request in access logs.
     """
     from services import auth, service_key
 
@@ -269,7 +272,7 @@ async def session_code(request: Request) -> dict:
         raise HTTPException(403, "This endpoint is limited to local callers.")
     if not service_key.is_valid_key(service_key.request_key(request), service_key.load_service_key()):
         raise HTTPException(401, "A valid service key is required.")
-    return {"code": auth.new_session_code()}
+    return {"ok": True, "code": auth.new_session_code()}
 
 
 @router.post("/api/session/redeem")

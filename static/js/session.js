@@ -65,14 +65,17 @@ function showNotice(message) {
 }
 
 function clearFragment() {
-  // history.replaceState keeps the tab's history and drops the code from the
-  // address bar, so a later reload does not try to spend it again.
+  // Drop the spent code from the address bar with history.replaceState, which
+  // keeps the tab's history, so a reload cannot try to spend it again. The
+  // printed link carries only this one parameter, so the whole fragment goes.
   history.replaceState(null, "", location.pathname + location.search);
 }
 
 async function redeem() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const code = params.get("code");
+  // signinCodeFromHash reads the fragment only (lib.js): a `?code=` in the query
+  // would already have been sent to the server and logged, which is what the
+  // fragment avoids.
+  const code = signinCodeFromHash(location.hash);
   if (!code) return false;
   try {
     const res = await fetch("/api/session/redeem", {
@@ -89,11 +92,17 @@ async function redeem() {
   }
 }
 
-/** True when the server accepts this browser's session. */
+/** True when this tab holds a session the server issued.
+
+ * `/api/healthz` answers without a key and says `"required"` either way, so it
+ * cannot tell a signed-in tab from a stranger. `/api/config` is the probe: it
+ * is a read-only GET that needs the session, so only its status carries the
+ * answer.
+ */
 async function sessionAccepted() {
   try {
-    const res = await fetch("/api/healthz");
-    return res.ok;
+    const res = await fetch("/api/config", { cache: "no-store" });
+    return res.status !== 401 && res.status !== 403;
   } catch {
     return false;
   }

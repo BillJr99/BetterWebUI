@@ -31,6 +31,9 @@ _TEST_MAX_TOKENS = int(os.environ.get("BWUI_TEST_MAX_TOKENS", "30"))
 # model) can share the same container without being affected.
 _mock_chat_enabled: bool = False
 _mock_chat_text: str = "Mock response."
+#: When true, the mock answers with one tool call instead of plain text, so a UI
+#: test can drive the tool path without a model. Same test-mode gate as the text.
+_mock_chat_tool: Optional[dict] = None
 
 
 def normalize_base_url(url: str) -> str:
@@ -83,7 +86,11 @@ async def chat_complete(messages: list, model: str, config: dict, chat_id: str =
             last_user = " ".join(
                 p.get("text", "") for p in last_user if isinstance(p, dict) and p.get("type") == "text"
             )
-        if "fenced markdown code block" in last_user or ("Reply with exactly" in last_user and "```" in last_user):
+        if _mock_chat_tool is not None:
+            # A tool call in the same fenced form the prompt teaches, so the
+            # real extraction path runs rather than a shortcut.
+            text = "```tool\n" + json.dumps(_mock_chat_tool) + "\n```"
+        elif "fenced markdown code block" in last_user or ("Reply with exactly" in last_user and "```" in last_user):
             text = "```\nhello\n```"
         elif "LaTeX" in last_user and ("$E" in last_user or "mc^2" in last_user):
             text = "$E = mc^2$"

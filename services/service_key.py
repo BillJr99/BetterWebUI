@@ -55,6 +55,20 @@ class ServiceKeyError(RuntimeError):
     """No usable service key."""
 
 
+def repo_root() -> Path:
+    """The repository root: the nearest ``.git`` at or above this file.
+
+    This is what makes the sibling key directories (``../OSScreenObserver``,
+    ``../AutoGUI``) resolve in a checkout; a deployment that copies the code
+    without ``.git`` falls back to this module's directory.
+    """
+    here = Path(__file__).resolve().parent
+    for candidate in (here, *here.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return here
+
+
 def key_dir() -> Path:
     """This repository's ``local-keys/`` directory."""
     from . import storage
@@ -74,9 +88,12 @@ def candidate_paths() -> list[Path]:
     this repository (``../OSScreenObserver``, ``../AutoGUI``).
     """
     paths = [key_path()]
-    root = key_dir().parent
+    # The peers are sibling checkouts of this repository, so they hang off the
+    # repository root. ``key_dir().parent`` is storage's data directory, which
+    # names a folder that never exists.
+    root = repo_root()
     for peer in PEER_KEY_DIRS:
-        paths.append(root / peer / KEY_DIR_NAME / KEY_FILE_NAME)
+        paths.append(root.parent / peer / KEY_DIR_NAME / KEY_FILE_NAME)
     seen: set[str] = set()
     out: list[Path] = []
     for p in paths:
@@ -216,18 +233,41 @@ def key_is_ignored(path: Optional[Path] = None) -> bool:
     return proc.returncode == 0
 
 
-def request_host(request: "Request") -> str:
-    """The Host header's name, without its port.
+def split_host(host: str) -> str:
+    """A Host header's name, without its port, in every spelling.
 
-    Handles a bracketed IPv6 literal (``[::1]:8765``), a plain ``host:port``
-    and a bare name. ``testclient``/``testserver`` are FastAPI's TestClient
-    defaults and are in the loopback allow list.
+    A bracketed IPv6 literal (``[::1]:8765``) is the one form where a plain
+    ``split(":")`` is wrong: it would return ``"["``. One helper, used by the
+    middleware, the redeem route and the panel routes, so the three cannot
+    drift. ``testclient``/``testserver`` are FastAPI's TestClient defaults and
+    are in the loopback allow list.
     """
-    host = request.headers.get("host", "")
-    if host.startswith("["):
-        end = host.find("]")
-        return host[1:end] if end != -1 else host
-    return host.split(":", 1)[0]
+    name = (host or "").strip().lower()
+    if name.startswith("["):
+        end = name.find("]")
+        return name[1:end] if end != -1 else name
+    return name.rsplit(":", 1)[0]
+
+
+def request_host(request: "Request") -> str:
+    """The Host header's name, without its port."""
+    return split_host(request.headers.get("host", ""))
+
+
+def healthz_body(request: "Request") -> dict[str, object]:
+    """``/api/healthz``: only ``{"ok":true,"auth":"required"}`` without the key.
+
+    The contract's wording. A caller holding the key gets the same shape with
+    ``auth`` set to ``ok``, so a healthcheck needs no key and nothing else leaks
+    through this route.
+    """
+    try:
+        expected = load_service_key()
+    except ServiceKeyError:
+        return {"ok": True, "auth": "required"}
+    if not is_valid_key(request_key(request), expected):
+        return {"ok": True, "auth": "required"}
+    return {"ok": True, "auth": "ok"}
 
 
 def request_key(request: "Request") -> Optional[str]:

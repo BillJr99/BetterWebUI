@@ -13,6 +13,9 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CALLS: dict[str, int] = {}
+#: When true, the next control call answers AutoGUI's refusal envelope. A test
+#: turns this on to prove the panel shows a refusal instead of success.
+REFUSE: dict[str, bool] = {"next": False}
 
 
 def _count(name: str) -> int:
@@ -62,6 +65,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "task_id": "mock-task-live", "status": "done"})
         if self.path == "/api/tools":
             return self._send(200, {"tools": [{"name": "click"}]})
+        if self.path == "/api/refuse-next":
+            # A test arms a refusal: the next control call answers AutoGUI's
+            # envelope with ok=false, so the panel must show it.
+            REFUSE["next"] = True
+            _count("refuse-next")
+            return self._send(200, {"ok": True})
         if self.path == "/api/calls":
             return self._send(200, {"calls": dict(CALLS)})
         self._send(404, {"ok": False})
@@ -75,6 +84,12 @@ class Handler(BaseHTTPRequestHandler):
         for action in ("pause", "resume", "stop", "redirect", "approve", "cancel"):
             if self.path.endswith(f"/{action}"):
                 _count(action)
+                if REFUSE["next"]:
+                    REFUSE["next"] = False
+                    return self._send(200, {
+                        "ok": False,
+                        "error": {"code": "refused", "message": f"{action} is not allowed right now"},
+                    })
                 return self._send(200, {"ok": True, "task_id": "mock-task-live", "status": action})
         self._send(404, {"ok": False})
 

@@ -11,6 +11,7 @@ Standard library only. The key is never printed.
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import stat
 import subprocess
@@ -29,11 +30,21 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
-def chmod_owner_only(path: Path) -> None:
+def write_owner_only(path: Path, text: str) -> None:
+    """Create ``path`` with mode 0600 from the first byte.
+
+    ``O_CREAT | O_EXCL`` means a second process cannot win the same file, and
+    the mode is set by the OS rather than by a chmod that runs after the key is
+    on disk. An existing ``.new`` temp file is written in place instead.
+    """
     try:
-        path.chmod(0o600)
-    except OSError as exc:
-        print(f"warning: could not tighten permissions on {path}: {exc}", file=sys.stderr)
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        path.write_text(text, encoding="utf-8")
+        return
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
 
 
 def git_ignores(path: Path) -> bool:
@@ -64,8 +75,7 @@ def write_key(path: Path, rotate: bool) -> None:
         raise SystemExit(2)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".new")
-    tmp.write_text(new_key() + "\n", encoding="utf-8")
-    chmod_owner_only(tmp)
+    write_owner_only(tmp, new_key() + "\n")
     tmp.replace(path)
     print(f"{'rotated' if rotate else 'created'}: {path}")
 
@@ -100,8 +110,7 @@ def main(argv: list[str]) -> int:
             return 2
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".new")
-        tmp.write_text(raw + "\n", encoding="utf-8")
-        chmod_owner_only(tmp)
+        write_owner_only(tmp, raw + "\n")
         tmp.replace(path)
         print(f"copied: {path}")
         return 0

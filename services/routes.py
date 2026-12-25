@@ -62,22 +62,25 @@ async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
                 continue
             events.append(data)
             kind = data.get("kind")
-            # AutoGUI's frame kinds (agent/events.py): a risky step arrives as an
-            # ``approval_request`` frame with the tool, args and reason; the
-            # pause/stop states arrive as ``paused``/``resumed``/``redirected``.
-            # Everything else that reads as a step is the loop's own
-            # ``step_start``/``tool_call`` content.
+            # AutoGUI serializes every AgentEvent as
+            # {seq, kind, content, data} (api.py), so the payload lives under
+            # ``data``. The kinds the loop actually emits are the ones in
+            # agent/events.py: plan, preflight, step_start, tool_call,
+            # confirm_countdown, validation, tool_result, text, error, done and
+            # the failure kinds. An approval is expected to be a frame of its
+            # own; pause, resume and redirect land as paused/resumed/redirected.
+            payload = data.get("data") if isinstance(data.get("data"), dict) else {}
             if kind == "approval_request":
-                payload = data.get("data") or data
+                source = payload or data
                 session.live_tasks.set(
                     task_id,
                     status="waiting_approval",
                     step="Waiting for your decision.",
                     approval={
-                        "approval_id": payload.get("approval_id") or data.get("approval_id"),
-                        "tool_name": payload.get("tool_name") or data.get("tool_name"),
-                        "args": payload.get("args") or data.get("args") or {},
-                        "reason": payload.get("reason") or data.get("reason") or "",
+                        "approval_id": source.get("approval_id"),
+                        "tool_name": source.get("tool_name"),
+                        "args": source.get("args") or {},
+                        "reason": source.get("reason") or "",
                     },
                 )
             elif kind in ("paused", "resumed", "redirected"):
@@ -86,7 +89,26 @@ async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
                     status="paused" if kind == "paused" else "running",
                     step=str(data.get("content") or kind)[:300],
                 )
-            elif kind in ("step_start", "tool_call", "step_done", "tool_result", "plan", "text", "notice"):
+            elif kind in (
+                "step_start",
+                "step_done",
+                "tool_call",
+                "tool_result",
+                "confirm_countdown",
+                "validation",
+                "preflight",
+                "plan",
+                "plan_critique",
+                "plan_revised",
+                "predicate",
+                "step_failure",
+                "step_escalate",
+                "budget_exceeded",
+                "failure_recording",
+                "state_diff",
+                "text",
+                "notice",
+            ):
                 text = data.get("content")
                 if text:
                     session.live_tasks.set(task_id, step=str(text)[:300])
