@@ -238,6 +238,17 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
     echo ""
     echo "=== Starting services ==="
 
+    # The service key (contract K) is created once and handed to every service,
+    # so their gate accepts this run's calls. The same value goes to the
+    # Playwright stage below, which signs in with it.
+    KEY_FILE="$REPO_ROOT/local-keys/service.key"
+    if [ ! -f "$KEY_FILE" ]; then
+        "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --path "$KEY_FILE" \
+            || err "Could not create the service key"
+    fi
+    GUI_SERVICE_KEY="$(cat "$KEY_FILE")"
+    export GUI_SERVICE_KEY
+
     # CognitiveLoopKernel
     (
         cd "$CLK_DIR"
@@ -247,6 +258,7 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
         CLK_OPENWEBUI_ENDPOINT="$OPENWEBUI_URL" \
         CLK_OPENWEBUI_API_KEY="$OPENWEBUI_API_KEY" \
         CLK_OPENWEBUI_MODEL="$DEFAULT_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         "$CLK_DIR/.venv/bin/python" -m clk_harness.api \
             >"${TMPDIR:-/tmp}/bwui-runall-clk.log" 2>&1
     ) &
@@ -260,6 +272,7 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
         OPENWEBUI_BASE_URL="$OPENWEBUI_URL" \
         OPENWEBUI_API_KEY="$OPENWEBUI_API_KEY" \
         OPENWEBUI_MODEL="$DEFAULT_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         "$AUTOGUI_DIR/.venv/bin/python" api.py \
             >"${TMPDIR:-/tmp}/bwui-runall-autogui.log" 2>&1
     ) &
@@ -268,6 +281,7 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
     # OSScreenObserver (mock)
     (
         cd "$OSSO_DIR"
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         "$OSSO_DIR/.venv/bin/python" main.py --mock --mode inspect \
             >"${TMPDIR:-/tmp}/bwui-runall-osso.log" 2>&1
     ) &
@@ -282,6 +296,7 @@ if [[ $SKIP_SERVICES -eq 0 ]]; then
         CLK_BASE_URL="http://localhost:$CLK_PORT" \
         AUTOGUI_BASE_URL="http://localhost:$AUTOGUI_PORT" \
         OSSO_BASE_URL="http://localhost:$OSSO_PORT" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         "$REPO_ROOT/.venv/bin/python" app.py \
             >"${TMPDIR:-/tmp}/bwui-runall-bwui.log" 2>&1
     ) &
@@ -322,7 +337,26 @@ print(json.dumps({
     **({'default_model': os.environ['OPENWEBUI_MODEL']} if os.environ.get('OPENWEBUI_MODEL') else {}),
 }))
 " BWUI_CONFIG_BASE_URL="$BWUI_CONFIG_BASE_URL")
-curl -sf -X POST "http://localhost:$BWUI_PORT/api/config" \
+# Sign in first (contract K): the config route needs the session cookie.
+# --skip-services leaves the key to the caller: the docker stack sets
+# GUI_SERVICE_KEY_FILE, so read the value from there.
+BWUI_AUTH=()
+if [[ -z "${GUI_SERVICE_KEY:-}" && -n "${GUI_SERVICE_KEY_FILE:-}" ]]; then
+    GUI_SERVICE_KEY="$(cat "$GUI_SERVICE_KEY_FILE")"
+fi
+if [[ -n "${GUI_SERVICE_KEY:-}" ]]; then
+    BWUI_ORIGIN="http://localhost:$BWUI_PORT"
+    CODE=$(curl -sf -H "X-Service-Key: $GUI_SERVICE_KEY" \
+        "http://localhost:$BWUI_PORT/api/session/code" \
+        | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") \
+        || err "Could not get a sign-in code from BetterWebUI"
+    curl -sf -c "${TMPDIR:-/tmp}/bwui-runall-cookies.txt" \
+        -X POST "http://localhost:$BWUI_PORT/api/session/redeem" \
+        -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}" >/dev/null \
+        || err "Could not redeem the sign-in code"
+    BWUI_AUTH=(-b "${TMPDIR:-/tmp}/bwui-runall-cookies.txt" -H "Origin: $BWUI_ORIGIN")
+fi
+curl -sf "${BWUI_AUTH[@]}" -X POST "http://localhost:$BWUI_PORT/api/config" \
     -H "Content-Type: application/json" \
     -d "$CONFIG_PAYLOAD" >/dev/null
 info "✓ BetterWebUI configured (base_url=$BWUI_CONFIG_BASE_URL)"
@@ -353,6 +387,7 @@ if [[ $SKIP_PLAYWRIGHT -eq 0 ]]; then
     run_stage "[2/4] Playwright integration suite" bash -c "
         cd '$PLAYWRIGHT_DIR' && \
         BETTERWEBUI_URL=http://localhost:$BWUI_PORT \
+        GUI_SERVICE_KEY="$GUI_SERVICE_KEY" \
         OPENWEBUI_BASE_URL='$OPENWEBUI_URL' \
         OPENWEBUI_API_KEY='$OPENWEBUI_API_KEY' \
         DEFAULT_MODEL='$DEFAULT_MODEL' \
@@ -365,6 +400,7 @@ if [[ $SKIP_UI -eq 0 ]]; then
     run_stage "[3/4] Playwright UI suite (browser-driven)" bash -c "
         cd '$PLAYWRIGHT_DIR' && \
         BETTERWEBUI_URL=http://localhost:$BWUI_PORT \
+        GUI_SERVICE_KEY="$GUI_SERVICE_KEY" \
         OPENWEBUI_BASE_URL='$OPENWEBUI_URL' \
         OPENWEBUI_API_KEY='$OPENWEBUI_API_KEY' \
         DEFAULT_MODEL='$DEFAULT_MODEL' \

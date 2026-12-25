@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -338,19 +338,14 @@ class TestGate:
 # ---------------------------------------------------------------------------
 
 class TestSessionCookie:
-    """A cookie is only accepted when it is one this server handed out."""
+    """A cookie is only accepted when this server issued that exact value."""
 
     @pytest.fixture()
     def app(self, key_env):
         from fastapi import FastAPI
         from fastapi.responses import JSONResponse
 
-        from services.auth import (
-            SESSION_COOKIE,
-            ServiceKeyMiddleware,
-            new_session_code,
-            set_session_cookie,
-        )
+        from services.auth import ServiceKeyMiddleware, new_session_code
 
         app = FastAPI()
         app.add_middleware(ServiceKeyMiddleware)
@@ -359,57 +354,104 @@ class TestSessionCookie:
         async def private():
             return {"ok": True}
 
-        @app.post("/api/session/redeem-test")
-        async def redeem_test(body: dict):
+        @app.post("/api/state-change")
+        async def state_change():
+            return {"ok": True, "changed": True}
+
+        # What the real redeem route does: the code is spent, then the cookie is
+        # issued and recorded in the server's own in-memory store.
+        @app.post("/api/session/redeem")
+        async def redeem(body: dict):
             from services import auth
 
             ok = auth.redeem_session_code(body.get("code", ""))
             response = JSONResponse({"ok": ok})
             if ok:
-                set_session_cookie(response)
+                auth.set_session_cookie(response)
             return response
+
+        # The keyed code route scripts/new_session_url.py calls.
+        @app.get("/api/session/code")
+        async def code(request: Request):
+            from services import auth, service_key
+
+            if not service_key.is_valid_key(
+                service_key.request_key(request), service_key.load_service_key()
+            ):
+                return JSONResponse(status_code=401, content={"ok": False})
+            return {"code": auth.new_session_code()}
 
         app.new_session_code = new_session_code  # type: ignore[attr-defined]
         return app
 
     def test_forged_cookie_is_401(self, app):
+        from services.auth import SESSION_COOKIE
+
         c = TestClient(app)
-        r = c.get("/api/private", cookies={SESSION_COOKIE: "made-up-value"})
+        r = c.get("/api/private", headers={"Origin": "http://testserver"},
+                  cookies={SESSION_COOKIE: "made-up-value"})
         assert r.status_code == 401
 
     def test_redeemed_cookie_is_accepted(self, app):
         c = TestClient(app)
         code = app.new_session_code()  # type: ignore[attr-defined]
-        c.post("/api/session/redeem-test", json={"code": code})
-        assert c.get("/api/private").status_code == 200
+        c.post("/api/session/redeem", json={"code": code})
+        assert c.get("/api/private", headers={"Origin": "http://testserver"}).status_code == 200
+
+    def test_cookie_without_an_origin_is_refused(self, app):
+        """A state change by cookie needs the server's own Origin or Referer."""
+        c = TestClient(app)
+        code = app.new_session_code()  # type: ignore[attr-defined]
+        c.post("/api/session/redeem", json={"code": code})
+        assert c.post("/api/state-change").status_code == 401
 
     def test_a_code_is_used_once(self, app):
         c = TestClient(app)
         code = app.new_session_code()  # type: ignore[attr-defined]
-        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is True
-        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is False
-        # And the second redemption did not hand out a cookie.
-        assert c.get("/api/private").status_code == 401
+        assert c.post("/api/session/redeem", json={"code": code}).json()["ok"] is True
+        # A fresh client holds no cookie: the same code buys nothing.
+        c2 = TestClient(app)
+        assert c2.post("/api/session/redeem", json={"code": code}).json()["ok"] is False
+        assert c2.get("/api/private", headers={"Origin": "http://testserver"}).status_code == 401
 
     def test_an_expired_cookie_is_refused(self, app, monkeypatch):
         from services import auth
 
         c = TestClient(app)
         code = app.new_session_code()  # type: ignore[attr-defined]
+        monkeypatch.setattr(auth, "_sessions", {})
+        c.post("/api/session/redeem", json={"code": code})
+        # Simulate the 12 h deadline passing: the server forgets the value.
+        for value in list(auth._sessions):
+            auth._sessions[value] = 0.0
+        assert c.get("/api/private", headers={"Origin": "http://testserver"}).status_code == 401
+
+    def test_an_expired_code_does_not_redeem(self, app, monkeypatch):
+        from services import auth
+
+        code = app.new_session_code()  # type: ignore[attr-defined]
         monkeypatch.setattr(auth, "_pending_codes", {code: 0.0})
-        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is False
+        assert app.new_session_code()  # prune runs on the next mint
+        c = TestClient(app)
+        assert c.post("/api/session/redeem", json={"code": code}).json()["ok"] is False
 
     def test_public_paths_still_reject_a_foreign_host(self, app):
         c = TestClient(app)
         r = c.get("/api/healthz", headers={"Host": "evil.example"})
         assert r.status_code == 403
 
-    def test_state_change_by_cookie_needs_the_origin(self, app):
-        """A POST with no Origin is not this server's own page."""
+    def test_uploads_are_not_public(self, app):
+        """The operator's files need the session, not just a reachable port."""
         c = TestClient(app)
-        code = app.new_session_code()  # type: ignore[attr-defined]
-        c.post("/api/session/redeem-test", json={"code": code})
-        assert c.get("/api/private").status_code == 200
+        r = c.get("/uploads/report.txt")
+        assert r.status_code == 401
+
+    def test_a_code_route_needs_the_key(self, app):
+        c = TestClient(app)
+        assert c.get("/api/session/code").status_code == 401
+        r = c.get("/api/session/code", headers={"X-Service-Key": MADE_UP_KEY})
+        assert r.status_code == 200
+        assert r.json()["code"]
 
 
 class TestRouteWalk:
@@ -417,8 +459,7 @@ class TestRouteWalk:
 
     def test_only_the_open_list_is_public(self, key_env):
         from app import app as full_app
-
-        from services.auth import PUBLIC_PATHS, ROOT_PATHS, _PREFIXES
+        from services.auth import _PREFIXES, PUBLIC_PATHS, ROOT_PATHS
 
         open_paths = PUBLIC_PATHS | ROOT_PATHS
         c = TestClient(full_app, raise_server_exceptions=False)
@@ -427,12 +468,13 @@ class TestRouteWalk:
             path = getattr(route, "path", "")
             if not path.startswith("/api") or path in open_paths or path.startswith(_PREFIXES):
                 continue
-            method = (getattr(route, "methods", None) or {"GET"}).pop()
-            if method in ("HEAD", "OPTIONS"):
-                continue
-            r = c.request(method, path)
-            if r.status_code != 401:
-                offenders.append((method, path, r.status_code))
+            methods = set(getattr(route, "methods", None) or {"GET"})
+            for method in methods:
+                if method in ("HEAD", "OPTIONS"):
+                    continue
+                r = c.request(method, path)
+                if r.status_code != 401:
+                    offenders.append((method, path, r.status_code))
         assert offenders == [], offenders
 
 
@@ -449,6 +491,9 @@ class TestClientsSendTheKey:
                 return {"ok": True}
 
         class Ctx:
+            def __init__(self):
+                self._headers = client._headers()
+
             async def __aenter__(self):
                 return self
 
@@ -456,11 +501,7 @@ class TestClientsSendTheKey:
                 return False
 
             async def get(self, path, **kw):
-                seen["headers"] = kw.get("headers")
-                return Resp()
-
-            async def post(self, path, **kw):
-                seen["headers"] = kw.get("headers")
+                seen["headers"] = self._headers
                 return Resp()
 
         client = clients.AutoGUIClient(clients.get_services()["autogui"])
@@ -492,6 +533,12 @@ class TestClientsSendTheKey:
             outer = StreamCtx()
 
             class C:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *a):
+                    return False
+
                 def stream(self, method, url):
                     seen["url"] = url
                     return outer
@@ -515,3 +562,43 @@ class TestStartScripts:
         text = (PROJECT_ROOT / "start.bat").read_text(encoding="utf-8")
         assert "GUI_SERVICE_KEY_FILE" in text
         assert "local-keys\\service.key" in text
+
+    def test_start_scripts_create_the_key_with_the_script(self):
+        for name in ("start.sh", "start-mac.sh"):
+            text = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+            assert "generate_service_key.py" in text, name
+            assert "GUI_SERVICE_KEY_FILE" in text, name
+
+
+class TestNewSessionUrl:
+    """scripts/new_session_url.py is the way back in when the start link is lost."""
+
+    def test_it_calls_the_keyed_code_route(self, key_env, monkeypatch, capsys):
+        import json
+        import urllib.request
+
+        import scripts.new_session_url as nsu
+
+        seen = {}
+
+        class Resp:
+            def read(self):
+                return json.dumps({"code": "the-code"}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_open(request, timeout=0):
+            seen["url"] = request.full_url
+            seen["key"] = request.headers.get("X-service-key") or request.get_header("X-Service-Key")
+            return Resp()
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+        assert nsu.main(["--base-url", "http://127.0.0.1:8765"]) == 0
+        assert seen["url"] == "http://127.0.0.1:8765/api/session/code"
+        assert seen["key"] == MADE_UP_KEY
+        out = capsys.readouterr().out
+        assert out.strip().endswith("/#code=the-code")

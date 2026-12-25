@@ -16,21 +16,39 @@ let pollTimer = null;
 let taskId = null;
 let lastApprovalId = null;
 
+function el(id) {
+  return document.getElementById(id);
+}
+
 function setText(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text || "";
+  const node = el(id);
+  if (node) node.textContent = text || "";
 }
 
 function show(id, on) {
-  const el = document.getElementById(id);
-  if (el) el.hidden = !on;
+  const node = el(id);
+  if (node) node.hidden = !on;
+}
+
+function setMessage(text) {
+  setText("live-message", text || "");
+}
+
+function setControlsEnabled(on) {
+  document.querySelectorAll("#live-controls button").forEach((b) => { b.disabled = !on; });
 }
 
 export function setLiveTask(id) {
   taskId = id || null;
   lastApprovalId = null;
-  renderIdle();
-  if (id) startPolling();
+  if (!id) {
+    stopPolling();
+    renderIdle();
+    return;
+  }
+  // Following a task is the point of the pane: start polling at once, and keep
+  // it running even when the pane is closed, so reopening it is already live.
+  startPolling();
 }
 
 export function currentLiveTask() {
@@ -43,8 +61,9 @@ function renderIdle() {
   setText("live-step", "");
   setText("live-status", "");
   setText("live-message", "");
+  setText("live-title", "Live Task");
   show("live-approval", false);
-  document.querySelectorAll("#live-controls button").forEach((b) => { b.disabled = true; });
+  setControlsEnabled(false);
 }
 
 async function post(path, body) {
@@ -54,9 +73,18 @@ async function post(path, body) {
       json: body || {},
     });
   } catch (e) {
-    setText("live-message", e.body ? String(e.body).slice(0, 300) : e.message);
+    setMessage(e.body ? String(e.body).slice(0, 300) : e.message);
     return null;
   }
+}
+
+/** True when AutoGUI's own answer says the step worked. */
+function accepted(result) {
+  if (!result) return false;
+  if (result.ok === false) return false;
+  const inner = result.result;
+  if (inner && typeof inner === "object" && inner.ok === false) return false;
+  return true;
 }
 
 async function refresh() {
@@ -68,7 +96,7 @@ async function refresh() {
     return;
   }
   show("live-empty", false);
-  setText("live-title", `Live Task ${data.task_id.slice(0, 8)}`);
+  setText("live-title", `Live Task ${String(data.task_id).slice(0, 8)}`);
   setText("live-status", data.status || "unknown");
   setText("live-step", data.step ? String(data.step) : "");
 
@@ -83,21 +111,22 @@ async function refresh() {
     setText("live-approval-reason", approval.reason || "");
   }
 
-  document.querySelectorAll("#live-controls button").forEach((b) => { b.disabled = false; });
-  const resumeBtn = document.getElementById("live-resume");
+  setControlsEnabled(true);
+  const resumeBtn = el("live-resume");
   if (resumeBtn) resumeBtn.disabled = !data.paused;
 
   await picture();
 }
 
 async function picture() {
+  if (!taskId) return;
   let data;
   try {
     data = await api(`/api/services/autogui/task/${encodeURIComponent(taskId)}/live/picture`);
   } catch (_) {
     return;
   }
-  const img = document.getElementById("live-picture");
+  const img = el("live-picture");
   if (!img) return;
   if (data.image_b64) {
     img.src = `data:image/${data.format || "png"};base64,${data.image_b64}`;
@@ -123,29 +152,50 @@ export function stopPolling() {
 }
 
 function wire() {
-  $("toggle-live-btn")?.addEventListener("click", () => setLivePaneVisible(!state.livePaneVisible));
+  // The pane's toggle button is wired in main.js, next to the plan and files
+  // toggles, so each control has exactly one listener.
   $("live-pane-close")?.addEventListener("click", () => setLivePaneVisible(false));
   $("live-approve")?.addEventListener("click", async () => {
     if (!lastApprovalId) return;
-    await post("/approve-step", { approval_id: lastApprovalId, approved: true });
-    lastApprovalId = null;
+    const result = await post("/approve-step", { approval_id: lastApprovalId, approved: true });
+    if (accepted(result)) {
+      lastApprovalId = null;
+    } else {
+      // AutoGUI refused (409, or an error envelope): keep showing the step.
+      setMessage("AutoGUI refused that decision. The step is still waiting.");
+      return;
+    }
     await refresh();
   });
   $("live-deny")?.addEventListener("click", async () => {
     if (!lastApprovalId) return;
-    await post("/approve-step", { approval_id: lastApprovalId, approved: false });
-    lastApprovalId = null;
+    const result = await post("/approve-step", { approval_id: lastApprovalId, approved: false });
+    if (accepted(result)) {
+      lastApprovalId = null;
+    } else {
+      setMessage("AutoGUI refused that decision. The step is still waiting.");
+      return;
+    }
     await refresh();
   });
-  $("live-pause")?.addEventListener("click", () => post("/pause"));
-  $("live-resume")?.addEventListener("click", () => post("/resume"));
-  $("live-stop")?.addEventListener("click", () => post("/stop"));
+  $("live-pause")?.addEventListener("click", async () => {
+    const result = await post("/pause");
+    if (accepted(result)) setText("live-status", "paused");
+  });
+  $("live-resume")?.addEventListener("click", async () => {
+    const result = await post("/resume");
+    if (accepted(result)) setText("live-status", "running");
+  });
+  $("live-stop")?.addEventListener("click", async () => {
+    const result = await post("/stop");
+    if (accepted(result)) setText("live-status", "stopped");
+  });
   $("live-redirect-send")?.addEventListener("click", async () => {
     const input = $("live-redirect-text");
     const text = input ? input.value.trim() : "";
     if (!text) return;
-    await post("/redirect", { text });
-    if (input) input.value = "";
+    const result = await post("/redirect", { text });
+    if (accepted(result) && input) input.value = "";
   });
 }
 
@@ -156,7 +206,13 @@ export function setLivePaneVisible(on) {
   const btn = $("toggle-live-btn");
   if (btn) btn.setAttribute("aria-pressed", on ? "true" : "false");
   updateRightRailVisibility();
-  if (!on) stopPolling();
+  // Closing the pane stops the picture timer; opening it starts one. The state
+  // timer follows the pane so a closed pane costs nothing.
+  if (on) {
+    if (taskId) startPolling();
+  } else {
+    stopPolling();
+  }
 }
 
 export function initLivePanel() {

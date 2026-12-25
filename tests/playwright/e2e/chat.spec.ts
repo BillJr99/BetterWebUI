@@ -12,7 +12,7 @@
  * where the model is mocked.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSE, collectSSEPost } from '../helpers/sse';
 
 // OLLAMA_MODEL is set by run-e2e-docker.sh (e.g. "tinyllama:1.1b").

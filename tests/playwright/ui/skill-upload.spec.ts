@@ -1,7 +1,7 @@
 /**
  * POST /api/skills/upload — upload a .md skill file directly.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 const SKILL_BODY = `---

@@ -1,7 +1,7 @@
 /**
  * OAuth provider endpoints — status / connect / disconnect.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 
 const PROVIDERS = ['github', 'google'];
 

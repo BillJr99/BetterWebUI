@@ -1,7 +1,7 @@
 /**
  * Verification — settings persist; runtime endpoint responds with status.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured,
   sendChatMessage, waitForAssistantResponse, pickModel,

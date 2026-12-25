@@ -2,7 +2,7 @@
  * Memory tab — UI surface check. Memory creation is gated through chat
  * interaction in BetterWebUI; here we verify the tab and toggle behave.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

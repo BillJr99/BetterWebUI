@@ -1,7 +1,7 @@
 /**
  * OSScreenObserver via /observe slash command. OSSO runs in mock mode in tests.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

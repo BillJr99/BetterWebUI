@@ -2,7 +2,7 @@
  * Shell execution — approval gating, deny path, global disable.
  * Outcome assertions only — we never assert on the model's wording.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel, openTab,

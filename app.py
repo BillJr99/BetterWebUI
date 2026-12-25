@@ -41,6 +41,7 @@ from services import sse_proxy as _sse_proxy_module
 from services import storage as _storage_module
 from services import transient as _transient_module
 from services.auth import ServiceKeyMiddleware  # noqa: F401
+from services.auth import new_session_code as _new_session_code  # noqa: F401
 
 # ---------------------------------------------------------------------------
 # Re-exports (import compatibility). Everything below used to be defined in
@@ -202,6 +203,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
         except OSError as exc:
             logging.getLogger("betterwebui.service_key").error("Could not create a service key: %s", exc)
+    # The browser signs in with a one-time code, and no route hands a code to a
+    # page. Print the one URL the operator opens; a lost session is replaced by
+    # `python scripts/new_session_url.py`. The code rides in the fragment, so it
+    # stays out of logs and Referer headers.
+    try:
+        logging.getLogger("betterwebui").info(
+            "Open this link to sign in: http://127.0.0.1:%s/#code=%s",
+            os.environ.get("PORT", "8765"),
+            _new_session_code(),
+        )
+    except Exception as exc:
+        logging.getLogger("betterwebui").warning("Could not print a sign-in link: %s", exc)
     # ── startup ────────────────────────────────────────────────────────────
     try:
         await mcp_manager.reconcile()

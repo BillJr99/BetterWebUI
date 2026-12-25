@@ -7,7 +7,7 @@
  *   POST /api/services/osso/action
  *   GET  /api/services/osso/capabilities
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => {

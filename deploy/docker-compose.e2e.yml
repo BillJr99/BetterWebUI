@@ -61,6 +61,8 @@ services:
     environment:
       PORT: "8080"
       WORKSPACE_DIR: /workspace
+      # The service key (contract K): the host's key file, shared read-only.
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
       # Allow Playwright (from host, arriving via Docker bridge) to call
       # local-only endpoints such as /api/chat.
       BETTERWEBUI_ALLOW_DOCKER: "true"
@@ -75,6 +77,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - betterwebui-data:/app/data
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
     depends_on:
       openwebui:
         condition: service_healthy

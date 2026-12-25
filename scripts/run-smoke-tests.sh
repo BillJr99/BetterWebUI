@@ -13,16 +13,34 @@ BASE="${BWUI_URL:-http://127.0.0.1:8765}"
 ok()   { echo "  ✓ $*"; }
 fail() { echo "  ✗ $*" >&2; exit 1; }
 
+# Every /api/ route needs the key or the browser's session cookie (contract K).
+# Sign in once, then send the cookie and the server's own Origin on every call.
+COOKIE_JAR="${BWUI_SMOKE_COOKIES:-${TMPDIR:-/tmp}/bwui-smoke-cookies.txt}"
+ORIGIN="${BWUI_SMOKE_ORIGIN:-http://127.0.0.1:8765}"
+SERVICE_KEY="${GUI_SERVICE_KEY:-}"
+
+AUTH=()
+if [[ -n "$SERVICE_KEY" ]]; then
+    CODE=$(curl -sf -H "X-Service-Key: $SERVICE_KEY" "$BASE/api/session/code" \
+        | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || fail "could not get a sign-in code"
+    curl -sf -c "$COOKIE_JAR" -X POST "$BASE/api/session/redeem" \
+        -H "Content-Type: application/json" -d "{\"code\":\"$CODE\"}" >/dev/null \
+        || fail "could not redeem the sign-in code"
+    AUTH=(-b "$COOKIE_JAR" -H "Origin: $ORIGIN")
+else
+    echo "  note: GUI_SERVICE_KEY is not set; calling the API without a session"
+fi
+
 curl_ok() {
     local path="$1"
-    curl -sf "$BASE$path" >/dev/null || fail "GET $path"
+    curl -sf "${AUTH[@]}" "$BASE$path" >/dev/null || fail "GET $path"
     ok "GET $path"
 }
 
 curl_status() {
     local path="$1" expected="$2"
     local got
-    got=$(curl -so /dev/null -w "%{http_code}" "$BASE$path")
+    got=$(curl -so /dev/null -w "%{http_code}" "${AUTH[@]}" "$BASE$path")
     [[ "$got" == "$expected" ]] || fail "GET $path: expected $expected, got $got"
     ok "GET $path → $got"
 }
@@ -50,23 +68,23 @@ curl_ok "/api/cli/registry"
 curl_ok "/api/system-prompts"
 
 # Skill CRUD round-trip
-curl -sf -X POST "$BASE/api/skills" \
+curl -sf "${AUTH[@]}" -X POST "$BASE/api/skills" \
     -H "Content-Type: application/json" \
     -d '{"id":"smoke-skill","name":"Smoke","description":"smoke test","content":"Do smoke things."}' \
     >/dev/null || fail "POST /api/skills"
 ok "POST /api/skills"
 curl_ok "/api/skills/smoke-skill"
-curl -sf -X DELETE "$BASE/api/skills/smoke-skill" >/dev/null || fail "DELETE /api/skills/smoke-skill"
+curl -sf "${AUTH[@]}" -X DELETE "$BASE/api/skills/smoke-skill" >/dev/null || fail "DELETE /api/skills/smoke-skill"
 ok "DELETE /api/skills/smoke-skill"
 
 # Workspace CRUD round-trip
-WID=$(curl -sf -X POST "$BASE/api/workspaces" \
+WID=$(curl -sf "${AUTH[@]}" -X POST "$BASE/api/workspaces" \
     -H "Content-Type: application/json" \
     -d '{"name":"Smoke WS","description":"smoke"}' \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['id'])")
 ok "POST /api/workspaces ($WID)"
 curl_ok "/api/workspaces/$WID"
-curl -sf -X DELETE "$BASE/api/workspaces/$WID" >/dev/null || fail "DELETE /api/workspaces/$WID"
+curl -sf "${AUTH[@]}" -X DELETE "$BASE/api/workspaces/$WID" >/dev/null || fail "DELETE /api/workspaces/$WID"
 ok "DELETE /api/workspaces/$WID"
 
 echo ""

@@ -5,16 +5,45 @@ from collections.abc import AsyncIterator
 import httpx
 
 from .registry import ServiceEndpoint, get_services
+from .service_key import KEY_HEADER, ServiceKeyError, load_service_key
 
 logger = logging.getLogger("betterwebui.services.clients")
+
+
+def service_headers() -> dict[str, str]:
+    """The one place the service key is attached to an outbound call.
+
+    A client that forgot it would be refused by the sibling's gate, and a second
+    copy of the header would drift.
+    """
+    return {KEY_HEADER: load_service_key()}
 
 
 class ServiceClient:
     def __init__(self, endpoint: ServiceEndpoint):
         self._ep = endpoint
 
+    def _headers(self) -> dict[str, str]:
+        try:
+            return service_headers()
+        except ServiceKeyError:
+            # No key on disk. The call still goes out so the sibling answers 401
+            # and the caller's error handling sees a normal failure; raising
+            # here would hide which service was being called.
+            logger.warning("No service key; calling %s without %s", self._ep.base_url, KEY_HEADER)
+            return {}
+
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self._ep.base_url, timeout=self._ep.timeout)
+        return httpx.AsyncClient(
+            base_url=self._ep.base_url, timeout=self._ep.timeout, headers=self._headers()
+        )
+
+    def _stream_client(self, timeout: float) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self._ep.base_url,
+            timeout=httpx.Timeout(timeout, connect=10.0),
+            headers=self._headers(),
+        )
 
     async def health(self) -> dict:
         async with self._client() as c:
@@ -41,8 +70,7 @@ class CLKClient(ServiceClient):
 
     async def stream_task(self, task_id: str) -> AsyncIterator[str]:
         """Async generator yielding raw SSE lines from CLK."""
-        ep = get_services()["clk"]
-        async with httpx.AsyncClient(base_url=ep.base_url, timeout=ep.timeout) as c:
+        async with self._stream_client(self._ep.timeout) as c:
             async with c.stream("GET", f"/api/research/{task_id}/stream") as r:
                 async for line in r.aiter_lines():
                     if line.startswith("data: "):
@@ -83,8 +111,7 @@ class AutoGUIClient(ServiceClient):
             return r.json()
 
     async def stream_task(self, task_id: str) -> AsyncIterator[str]:
-        ep = get_services()["autogui"]
-        async with httpx.AsyncClient(base_url=ep.base_url, timeout=ep.timeout) as c:
+        async with self._stream_client(self._ep.timeout) as c:
             async with c.stream("GET", f"/api/task/{task_id}/stream") as r:
                 async for line in r.aiter_lines():
                     if line.startswith("data: "):
@@ -92,13 +119,9 @@ class AutoGUIClient(ServiceClient):
 
     async def await_task(self, task_id: str, timeout: float = 600.0) -> dict:
         """Stream task events until completion; return a result summary."""
-        ep = get_services()["autogui"]
         events: list[dict] = []
         try:
-            async with httpx.AsyncClient(
-                base_url=ep.base_url,
-                timeout=httpx.Timeout(timeout, connect=10.0),
-            ) as c:
+            async with self._stream_client(timeout) as c:
                 async with c.stream("GET", f"/api/task/{task_id}/stream") as r:
                     async for line in r.aiter_lines():
                         if not line.startswith("data: "):

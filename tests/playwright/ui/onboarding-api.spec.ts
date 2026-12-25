@@ -1,7 +1,7 @@
 /**
  * Onboarding API endpoints — templates list + complete.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 
 test('GET /api/onboarding/templates returns a list', async ({ request }) => {
   const r = await request.get('/api/onboarding/templates');

@@ -424,6 +424,16 @@ class TestServicesRoutes:
         register_routes(app)
         return TestClient(app, raise_server_exceptions=True)
 
+    @pytest.fixture()
+    def agui_stream(self):
+        """The AutoGUI step stream the route consumes, as raw SSE lines."""
+
+        async def fake_stream(task_id):
+            yield 'data: {"kind":"text","content":"Done."}'
+            yield 'data: {"kind":"done","finished":true}'
+
+        return fake_stream
+
     # -- Health route --
 
     def test_services_health_all_ok(self, app_client):
@@ -515,19 +525,68 @@ class TestServicesRoutes:
 
     # -- AutoGUI routes --
 
-    def test_autogui_start_task(self, app_client):
+    def test_autogui_start_task(self, app_client, agui_stream):
         with patch("services.state.is_enabled", return_value=True), \
              patch("services.routes.get_autogui_client") as mock_factory:
             mock_client = AsyncMock()
             mock_client.start_task.return_value = {"ok": True, "task_id": "gui-1"}
-            mock_client.await_task.return_value = {"ok": True, "task_id": "gui-1", "status": "done", "summary": "Done."}
+            mock_client.stream_task = agui_stream
             mock_factory.return_value = mock_client
             r = app_client.post("/api/services/autogui/task", json={"task": "Open Notepad"})
         assert r.status_code == 200
         assert r.json()["task_id"] == "gui-1"
         assert r.json()["status"] == "done"
+        # The live pane follows the task the route started.
+        from services import session
+        assert session.live_tasks.get("gui-1")["finished"] is True
 
-    def test_autogui_start_task_model_not_forwarded(self, app_client):
+    def test_live_steps_record_a_waiting_approval(self, app_client):
+        """The pane keeps showing a risky step instead of losing it to `done`."""
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"kind":"step_start","content":"→ (1) click the window"}'
+            yield (
+                'data: {"kind":"approval_request","approval_id":"a-1","tool_name":"click",'
+                '"args":{"x":12},"reason":"It wants to click."}'
+            )
+            yield 'data: {"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-live"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            r = app_client.post("/api/services/autogui/task", json={"task": "click"})
+        assert r.status_code == 200
+        entry = session.live_tasks.get("gui-live")
+        assert entry["status"] == "waiting_approval", entry
+        assert entry["finished"] is False
+        assert entry["approval"]["approval_id"] == "a-1"
+        assert entry["approval"]["tool_name"] == "click"
+        assert entry["approval"]["reason"] == "It wants to click."
+
+    def test_live_steps_keep_the_last_step_before_done(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"kind":"step_start","content":"→ (1) open the window"}'
+            yield 'data: {"kind":"tool_call","content":"→ click(x=12)"}'
+            yield 'data: {"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-steps"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "open"})
+        entry = session.live_tasks.get("gui-steps")
+        assert entry["step"] == "→ click(x=12)"
+        assert entry["finished"] is True
+
+    def test_autogui_start_task_model_not_forwarded(self, app_client, agui_stream):
         """Regression: the route must always pass model=None to start_task.
 
         The caller's model value is intentionally dropped so AutoGUI uses
@@ -537,7 +596,7 @@ class TestServicesRoutes:
              patch("services.routes.get_autogui_client") as mock_factory:
             mock_client = AsyncMock()
             mock_client.start_task.return_value = {"ok": True, "task_id": "gui-reg"}
-            mock_client.await_task.return_value = {"ok": True, "task_id": "gui-reg", "status": "done", "summary": "Done."}
+            mock_client.stream_task = agui_stream
             mock_factory.return_value = mock_client
             r = app_client.post(
                 "/api/services/autogui/task",

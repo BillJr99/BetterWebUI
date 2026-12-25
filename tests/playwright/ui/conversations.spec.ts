@@ -1,7 +1,7 @@
 /**
  * Conversations sidebar — search, pin, fork.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

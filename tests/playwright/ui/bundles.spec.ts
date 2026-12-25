@@ -3,7 +3,7 @@
  * sidebar. We verify the tab opens and the new-bundle button is present;
  * actual bundle creation involves a multi-step modal that varies by build.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

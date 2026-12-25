@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSE } from '../helpers/sse';
 import * as fs from 'fs';
 import * as path from 'path';

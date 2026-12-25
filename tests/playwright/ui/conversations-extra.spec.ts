@@ -3,7 +3,7 @@
  *
  * We create a fresh conversation via the chat UI, then drive each endpoint.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

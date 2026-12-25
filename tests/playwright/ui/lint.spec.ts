@@ -1,7 +1,7 @@
 /**
  * /api/lint — surface skill/mcp/cli linting issues to the UI.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test('lint endpoint returns a structured payload', async ({ request }) => {

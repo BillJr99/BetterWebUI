@@ -7,6 +7,7 @@ import { _initAnnotationModal, attachFile, captureScreenshot, initMic, toggleMic
 import { loadConversations, newChat, renderConversationList } from "./conversations.js";
 import { closeDialog, flash, trapFocus } from "./dialogs.js";
 import { initLivePanel, setLivePaneVisible } from "./live.js";
+import { initSession } from "./session.js";
 import { checkOnboarding, onboardingComplete, onboardingConnect, onboardingFinish } from "./onboarding.js";
 import { setFilesPaneVisible, setPlanPaneVisible } from "./panels.js";
 import { openNewScheduledDialog, pollScheduledNotifications, renderScheduledList } from "./scheduled.js";
@@ -340,6 +341,10 @@ export function wireEvents() {
 // ---------------------------------------------------------------------------
 
 export async function init() {
+  // The API calls below all need the session cookie, so the one-time code in the
+  // URL is spent first. Without a code the page shows the sign-in notice and
+  // stops; opening the printed link (same tab) boots the app.
+  if (!(await initSession())) return;
   wireTabs();
   wireEvents();
   initMic();

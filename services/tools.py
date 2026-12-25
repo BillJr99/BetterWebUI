@@ -912,9 +912,19 @@ async def execute_tool(
         await send_event("tool_running", {"tool": "autogui_task", "command": summary})
         try:
             agui_client = get_autogui_client()
-            return await agui_client.start_task(task=task_desc, model=model or None, dry_run=dry_run)
+            result = await agui_client.start_task(task=task_desc, model=model or None, dry_run=dry_run)
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"AutoGUI is enabled but could not be reached. ({e})"}
+        task_id = result.get("task_id") if isinstance(result, dict) else None
+        if not task_id:
+            return result
+        # The live pane follows this task: record it, tell the browser its id,
+        # and let the panel show the task from its own first poll.
+        from services import session
+
+        session.live_tasks.set(str(task_id), status="running", step=None, approval=None)
+        await send_event("tool_running", {"tool": "autogui_task", "command": summary, "task_id": str(task_id)})
+        return result
 
     if tool == "screen_windows":
         import httpx as _httpx

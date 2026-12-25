@@ -1,7 +1,7 @@
 /**
  * Workspace switching via the chat header dropdown.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, ensureConfigured } from './helpers/ui-helpers';
 
 test('switching workspaces updates the active workspace label', async ({ page, request }) => {

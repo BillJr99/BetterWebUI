@@ -105,10 +105,8 @@ OW_PROVIDER="${LLM_PROVIDER:-openwebui}"
 # it to the services it launches. The key is never printed.
 KEY_DIR="$REPO_ROOT/local-keys"
 KEY_FILE="$KEY_DIR/service.key"
-mkdir -p "$KEY_DIR"
 if [ ! -f "$KEY_FILE" ]; then
-    python3 -c 'import secrets,sys; open(sys.argv[1],"w").write(secrets.token_urlsafe(32)+"\n")' "$KEY_FILE"
-    chmod 600 "$KEY_FILE"
+    "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --path "$KEY_FILE"
 fi
 export GUI_SERVICE_KEY_FILE="$KEY_FILE"
 
@@ -170,7 +168,8 @@ fi
 
 echo ""
 echo "BetterWebUI is starting on http://127.0.0.1:${PORT}"
-echo "Open that link in your browser. Press Ctrl-C in this window to stop."
+echo "The server prints a one-time sign-in link below it. Open that link."
+echo "Press Ctrl-C in this window to stop."
 echo ""
 
 # Run as child process (not exec) so Ctrl-C returns to the shell.

@@ -2,7 +2,7 @@
  * Modals — annotation, diff, shortcut sheet. Verify they are reachable in
  * the DOM and that the shortcut sheet's open/close cycle works.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

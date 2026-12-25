@@ -1,9 +1,11 @@
 """The service key gate and the browser checks that run before it (contract K).
 
-Every route needs ``X-Service-Key`` except ``/api/healthz`` and the static
-files. A missing or wrong key is 401 with the contract's envelope.
+Every route needs ``X-Service-Key`` except ``/api/healthz``, the server's own
+page (``/`` and ``/index.html``) and ``/static/``. A missing or wrong key is
+401 with the contract's envelope.
 
-Browser checks come first, so a page cannot use a valid key from another site:
+Browser checks run first, on every path, so a page cannot use a valid key from
+another site:
 
 * Host must be loopback or in ``BETTERWEBUI_ALLOWED_HOSTS`` (DNS rebinding).
 * Origin, when sent, must be this server's own origin or allow-listed.
@@ -14,6 +16,7 @@ A CORS ``*`` never lifts the key: the header is required either way.
 from __future__ import annotations
 
 import logging
+import secrets
 import time
 from typing import Callable, Optional
 
@@ -25,57 +28,60 @@ from . import service_key
 
 logger = logging.getLogger("betterwebui.auth")
 
-#: Paths that never need the key.
-PUBLIC_PATHS = frozenset({
-    "/api/healthz",
-    "/api/session/code",
-    "/api/session/redeem",
-})
-_PREFIXES = ("/static/", "/uploads/")
-#: The shell's own page is the one thing a browser loads before it holds a cookie.
+#: Paths that never need the key. The shell's own page is here because the
+#: browser loads it before it holds a session cookie; ``/static/`` is a prefix.
+PUBLIC_PATHS = frozenset({"/api/healthz", "/api/session/redeem", "/api/session/code"})
 ROOT_PATHS = frozenset({"/", "/index.html"})
+#: Only the static assets are public without a session. ``/uploads/`` holds the
+#: operator's own files, so it needs the key or the session cookie like any
+#: other route.
+_PREFIXES = ("/static/",)
 
-#: A browser proves it is this server's own page by holding a short-lived
-#: session cookie (contract K): the key itself never reaches the page.
+#: A browser proves it is this server's own page by holding a session cookie
+#: (contract K): the key itself never reaches the page. The server issues the
+#: exact value, keeps it in memory with its expiry, and drops it afterwards.
 SESSION_COOKIE = "bwui_service"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 
-#: One-time codes handed out by the inspector page, exchanged once for a cookie.
+#: value -> monotonic deadline. Issued by the redeem route only.
+_sessions: dict[str, float] = {}
+
+#: One-time codes. The server prints the URL that carries one; no route hands a
+#: code out.
 _pending_codes: dict[str, float] = {}
 _code_ttl = 5 * 60
 
 
-def new_session_code() -> str:
-    import secrets
-
-    code = secrets.token_urlsafe(24)
-    _prune_codes()
-    _pending_codes[code] = time.monotonic()
-    return code
+def new_session_value() -> str:
+    """A fresh session value. It means nothing until it is stored by the redeem route."""
+    return secrets.token_urlsafe(24)
 
 
-def _prune_codes() -> None:
+def _prune_sessions() -> None:
     now = time.monotonic()
-    for code in [c for c, at in _pending_codes.items() if now - at > _code_ttl]:
-        _pending_codes.pop(code, None)
+    for value in [v for v, at in _sessions.items() if now >= at]:
+        _sessions.pop(value, None)
 
 
-def redeem_session_code(code: str) -> bool:
-    """Exchange a one-time code for a session cookie. One use, five minutes."""
-    if not code:
+def session_accepted(value: Optional[str]) -> bool:
+    """True when ``value`` is a cookie this server handed out and has not expired."""
+    if not value:
         return False
-    _prune_codes()
-    at = _pending_codes.pop(code, None)
-    return at is not None and time.monotonic() - at <= _code_ttl
+    _prune_sessions()
+    return value in _sessions
 
 
 def set_session_cookie(response: Response) -> None:
-    """Hand the browser its session cookie (HttpOnly, SameSite=Strict, 12 h)."""
-    import secrets
+    """Hand the browser its session cookie (HttpOnly, SameSite=Strict, 12 h).
 
+    The value is stored in memory with the same deadline as the cookie, so the
+    server is the only thing that can make a cookie count.
+    """
+    value = new_session_value()
+    _sessions[value] = time.monotonic() + SESSION_TTL_SECONDS
     response.set_cookie(
         SESSION_COOKIE,
-        secrets.token_urlsafe(24),
+        value,
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
         samesite="strict",
@@ -103,21 +109,17 @@ def _own_origin(request: Request) -> Optional[str]:
     return f"{scheme}://{host}"
 
 
-def _request_host(request: Request) -> str:
-    """The Host header's name. ``testclient`` is FastAPI's TestClient default."""
-    return request.headers.get("host", "").split(":")[0]
-
-
 class ServiceKeyMiddleware(BaseHTTPMiddleware):
     """Reject a request that lacks a valid key or comes from another origin."""
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         path = request.url.path
-        if path in PUBLIC_PATHS or path in ROOT_PATHS or path.startswith(_PREFIXES):
-            return await call_next(request)
+        public = path in PUBLIC_PATHS or path in ROOT_PATHS or path.startswith(_PREFIXES)
 
-        host = _request_host(request)
-        if not service_key.host_allowed(host):
+        # The browser checks run for every path, a public one too: a page on
+        # another host must not even reach a public route. Only the key is
+        # skipped for a public path.
+        if not service_key.host_allowed(service_key.request_host(request)):
             return forbidden("host is not a loopback name or an allowed host")
 
         if request.headers.get("sec-fetch-site") == "cross-site":
@@ -126,9 +128,13 @@ class ServiceKeyMiddleware(BaseHTTPMiddleware):
         if not service_key.origin_allowed(request.headers.get("origin"), _own_origin(request)):
             return forbidden("origin is not this server's own origin")
 
-        # A same-origin browser holds a session cookie instead of the key. It is
-        # accepted only when the Origin or Referer is this server's own page, so
-        # another site cannot replay it from a form or an image.
+        if public:
+            return await call_next(request)
+
+        # A same-origin browser holds a session cookie instead of the key. The
+        # cookie counts only when it is one this server issued, and only for a
+        # request that carries this server's own Origin or Referer, so another
+        # site cannot replay it from a form or an image.
         cookie_ok = _cookie_accepted(request)
 
         try:
@@ -148,24 +154,46 @@ class ServiceKeyMiddleware(BaseHTTPMiddleware):
 def _own_page(request: Request) -> bool:
     """True when the request carries this server's own Origin or Referer.
 
-    With neither header (a same-tab fetch, or a test client) the cookie is still
-    accepted: it is HttpOnly and SameSite=Strict, so another site cannot send it.
+    A request with neither header (a test client, or a fetch that omits it) is
+    not this server's own page. The cookie is HttpOnly and SameSite=Strict, so
+    a browser on another site never sends it; a state change with no Origin at
+    all is refused rather than trusted.
     """
     own = (_own_origin(request) or "").lower()
-    seen = False
     for header in ("origin", "referer"):
         value = request.headers.get(header)
         if not value:
             continue
-        seen = True
         base = value.rsplit("/", 1)[0] if header == "referer" else value
         if own and base.lower() == own:
             return True
-    return not seen
+    return False
 
 
 def _cookie_accepted(request: Request) -> bool:
     if not _own_page(request):
         return False
-    value = request.cookies.get(SESSION_COOKIE)
-    return bool(value)
+    return session_accepted(request.cookies.get(SESSION_COOKIE))
+
+
+def new_session_code() -> str:
+    """Store a one-time code and return it. The start URL prints it; no route reads it."""
+    code = secrets.token_urlsafe(24)
+    _prune_codes()
+    _pending_codes[code] = time.monotonic()
+    return code
+
+
+def redeem_session_code(code: str) -> bool:
+    """Consume a one-time code. One use, five minutes."""
+    if not code:
+        return False
+    _prune_codes()
+    at = _pending_codes.pop(code, None)
+    return at is not None and time.monotonic() - at <= _code_ttl
+
+
+def _prune_codes() -> None:
+    now = time.monotonic()
+    for code in [c for c, at in _pending_codes.items() if now - at > _code_ttl]:
+        _pending_codes.pop(code, None)

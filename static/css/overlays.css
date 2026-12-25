@@ -17,6 +17,34 @@
 }
 .onboarding-overlay[hidden] { display: none; }
 
+/* The sign-in notice (contract K): shown when the page has no session and no
+   one-time code to spend. Same frame as the onboarding overlay. */
+#session-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(43, 29, 16, 0.55);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+#session-overlay[hidden] { display: none; }
+.session-card {
+  background: var(--parchment-light);
+  border: 1px solid var(--parchment-edge);
+  border-radius: var(--radius-lg);
+  padding: 28px 32px;
+  width: 90%;
+  max-width: 520px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.session-card h2 { margin: 0; }
+.session-card p { margin: 0; }
+
 .onboarding-card {
   background: var(--parchment-light);
   border: 1px solid var(--parchment-edge);

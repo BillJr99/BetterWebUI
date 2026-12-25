@@ -1,7 +1,7 @@
 /**
  * CLI shortcuts — register a custom CLI tool; UI list shows it.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 const ID = 'pw-cli-echo';

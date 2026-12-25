@@ -2,7 +2,7 @@
  * Session trust — GET / POST / DELETE round-trip for the per-session
  * trusted-command allowlist used by the shell approval flow.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 
 test('GET starts empty after a fresh server boot or reset', async ({ request }) => {
   const r = await request.get('/api/session/trust');

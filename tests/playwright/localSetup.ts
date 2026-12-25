@@ -9,6 +9,7 @@
  * OPENWEBUI_API_KEY, DEFAULT_MODEL.
  */
 import { request } from '@playwright/test';
+import { signedInContext } from './helpers/session';
 
 const BWUI_URL    = process.env.BETTERWEBUI_URL   ?? 'http://localhost:8765';
 // OPENWEBUI_DOCKER_URL is the URL BetterWebUI (possibly inside Docker) should
@@ -39,7 +40,7 @@ export default async function globalSetup() {
     waitForUrl('OSScreenObserver', 'http://localhost:5001/api/healthz'),
   ]);
 
-  const ctx = await request.newContext({ baseURL: BWUI_URL });
+  const ctx = await signedInContext(BWUI_URL);
 
   // Configure BetterWebUI if the shell script provided credentials.
   if (OW_URL && OW_KEY) {

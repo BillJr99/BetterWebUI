@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSE } from '../helpers/sse';
 
 test('AutoGUI dry-run task streams ReAct events', async ({ request, baseURL }) => {

@@ -255,6 +255,23 @@ class SessionRedeemIn(BaseModel):
     code: str
 
 
+@router.get("/api/session/code")
+async def session_code(request: Request) -> dict:
+    """A fresh one-time code, for a caller that already holds the service key.
+
+    ``scripts/new_session_url.py`` is the intended client: it sends the key, so
+    a program with the port but not the key still cannot mint a code. No page
+    calls this; the start URL is printed at start.
+    """
+    from services import auth, service_key
+
+    if not service_key.host_allowed(service_key.request_host(request)):
+        raise HTTPException(403, "This endpoint is limited to local callers.")
+    if not service_key.is_valid_key(service_key.request_key(request), service_key.load_service_key()):
+        raise HTTPException(401, "A valid service key is required.")
+    return {"code": auth.new_session_code()}
+
+
 @router.post("/api/session/redeem")
 async def redeem_session(body: SessionRedeemIn, request: Request) -> JSONResponse:
     """Trade the inspector's one-time code for a session cookie (contract K).
@@ -264,27 +281,13 @@ async def redeem_session(body: SessionRedeemIn, request: Request) -> JSONRespons
     """
     from services import auth, service_key
 
-    host = request.headers.get("host", "").split(":")[0]
-    if not service_key.host_allowed(host):
+    if not service_key.host_allowed(service_key.request_host(request)):
         raise HTTPException(403, "This endpoint is limited to local callers.")
     ok = auth.redeem_session_code(body.code)
     response = JSONResponse({"ok": ok})
     if ok:
         auth.set_session_cookie(response)
     return response
-
-
-@router.get("/api/session/code")
-async def session_code(request: Request) -> dict:
-    """A fresh one-time code, for the inspector page only."""
-    from services import service_key
-
-    host = request.headers.get("host", "").split(":")[0]
-    if not service_key.host_allowed(host):
-        raise HTTPException(403, "This endpoint is limited to local callers.")
-    from services import auth
-
-    return {"code": auth.new_session_code()}
 
 
 @router.get("/api/health")

@@ -2,7 +2,7 @@
  * Services enable/disable matrix — exercise toggling for all three services
  * via every entry point (API direct, Settings UI, and via the /api/services/status).
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured,
 } from './helpers/ui-helpers';

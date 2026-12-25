@@ -3,7 +3,7 @@
  *
  * Used when including persistent files in a workspace bundle for export.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test('bundle-manifest responds with an actionable payload', async ({ request }) => {

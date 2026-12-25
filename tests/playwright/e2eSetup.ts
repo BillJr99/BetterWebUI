@@ -1,5 +1,6 @@
 import { execSync } from 'child_process';
 import { request } from '@playwright/test';
+import { signedInContext } from './helpers/session';
 
 const COMPOSE_FILE = '../../deploy/docker-compose.e2e.yml';
 const BWUI_URL = process.env.BETTERWEBUI_URL ?? 'http://localhost:8080';
@@ -77,7 +78,7 @@ async function setupOpenWebUI(): Promise<string> {
 }
 
 async function configureBetterWebUI(openWebuiApiKey: string) {
-  const ctx = await request.newContext({ baseURL: BWUI_URL });
+  const ctx = await signedInContext(BWUI_URL);
   const r = await ctx.post('/api/config', {
     data: {
       base_url: OPENWEBUI_URL,

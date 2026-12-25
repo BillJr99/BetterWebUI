@@ -10,7 +10,7 @@
  * Outcome assertions only. Research jobs that don't complete in the timeout
  * are exercised via cancel rather than asserted-completed.
  */
-import { test, expect, APIRequestContext } from '@playwright/test';
+import { test, expect, APIRequestContext } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => {

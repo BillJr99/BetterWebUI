@@ -12,7 +12,7 @@
  *
  * Each is a basic outcome check. Slow LLM-backed endpoints assert ok-or-503.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => {

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from . import session
 from . import state as svc_state
-from .clients import get_autogui_client, get_clk_client, get_osso_client
+from .clients import AutoGUIClient, get_autogui_client, get_clk_client, get_osso_client
 from .health import check_all_services
 from .sse_proxy import proxy_sse
 
@@ -33,6 +33,86 @@ def _unreachable(name: str, exc: Exception) -> HTTPException:
         status_code=503,
         detail=f"{label} is enabled but could not be reached. Check that it is running. ({exc})",
     )
+
+
+async def _await_with_live_steps(client: AutoGUIClient, task_id: str) -> dict:
+    """Wait for an AutoGUI task while recording its step and waiting approval.
+
+    ``await_task`` consumes the step stream but keeps only a summary. The live
+    panel reads ``session.live_tasks``, so a task that stops at a risky step
+    would show nothing there and be denied by AutoGUI's own 10 minute timeout.
+    This walks the same stream and writes what the panel shows.
+    """
+    import json as _json
+
+    import httpx as _httpx
+
+    entry = session.live_tasks.get(task_id)
+    entry.setdefault("status", "running")
+    events: list[dict] = []
+    try:
+        async for line in client.stream_task(task_id):
+            if not line.startswith("data: "):
+                continue
+            try:
+                data = _json.loads(line[6:])
+            except ValueError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            events.append(data)
+            kind = data.get("kind")
+            # AutoGUI's frame kinds (agent/events.py): a risky step arrives as an
+            # ``approval_request`` frame with the tool, args and reason; the
+            # pause/stop states arrive as ``paused``/``resumed``/``redirected``.
+            # Everything else that reads as a step is the loop's own
+            # ``step_start``/``tool_call`` content.
+            if kind == "approval_request":
+                payload = data.get("data") or data
+                session.live_tasks.set(
+                    task_id,
+                    status="waiting_approval",
+                    step="Waiting for your decision.",
+                    approval={
+                        "approval_id": payload.get("approval_id") or data.get("approval_id"),
+                        "tool_name": payload.get("tool_name") or data.get("tool_name"),
+                        "args": payload.get("args") or data.get("args") or {},
+                        "reason": payload.get("reason") or data.get("reason") or "",
+                    },
+                )
+            elif kind in ("paused", "resumed", "redirected"):
+                session.live_tasks.set(
+                    task_id,
+                    status="paused" if kind == "paused" else "running",
+                    step=str(data.get("content") or kind)[:300],
+                )
+            elif kind in ("step_start", "tool_call", "step_done", "tool_result", "plan", "text", "notice"):
+                text = data.get("content")
+                if text:
+                    session.live_tasks.set(task_id, step=str(text)[:300])
+            elif kind == "done":
+                # The stream's done frame means AutoGUI reached an end. When it
+                # is waiting on a person, that end is a refusal: the panel must
+                # still show the step, so the entry is not marked finished.
+                waiting = session.live_tasks.get(task_id).get("approval")
+                if waiting:
+                    session.live_tasks.set(task_id, status="waiting_approval", finished=False)
+                else:
+                    session.live_tasks.set(task_id, status="done", finished=True, approval=None)
+    except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as exc:
+        session.live_tasks.set(task_id, status="error", step=f"AutoGUI stream failed: {exc}")
+
+    text_outputs = [str(e["content"]) for e in events if e.get("kind") == "text" and e.get("content")]
+    errors = [str(e["content"]) for e in events if e.get("kind") == "error" and e.get("content")]
+    done = [e for e in events if e.get("kind") == "done"]
+    finish_reason = (done[-1].get("data") or {}).get("finish_reason", "done") if done else "unknown"
+    return {
+        "ok": True,
+        "task_id": task_id,
+        "status": "error" if errors else finish_reason,
+        "summary": "\n".join(text_outputs) if text_outputs else "Task completed.",
+        "errors": errors or None,
+    }
 
 
 def register_routes(app: FastAPI) -> None:  # noqa: C901
@@ -146,15 +226,8 @@ def register_routes(app: FastAPI) -> None:  # noqa: C901
             if not result.get("ok"):
                 return result
             task_id = result["task_id"]
-            session.live_tasks.set(task_id, status="running", step=None, approval=None)
-            summary = await client.await_task(task_id)
-            session.live_tasks.set(
-                task_id,
-                status=summary.get("status", "done"),
-                finished=True,
-                approval=None,
-            )
-            return summary
+            session.live_tasks.set(str(task_id), status="running", step=None, approval=None)
+            return await _await_with_live_steps(client, str(task_id))
         except (httpx.ConnectError, httpx.TimeoutException, httpx.TransportError) as e:
             raise _unreachable("autogui", e) from e
 

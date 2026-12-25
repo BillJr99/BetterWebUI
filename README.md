@@ -82,11 +82,14 @@ Every call between BetterWebUI and the three sibling services carries a shared
 secret in the `X-Service-Key` header. The key lives at `local-keys/service.key`
 in this repository's root, is gitignored, and is created on first start.
 
-The browser never sees it. A page proves it is this server's own with a
-one-time code exchanged for an HttpOnly, SameSite=Strict session cookie
-(`/api/session/code`, `/api/session/redeem`); the cookie is accepted only for a
-request from this server's own origin. Every other route needs the header.
-`/api/healthz` is the one route that answers without it.
+The browser never sees it. At start the server prints one sign-in link, and the
+page spends the code in its fragment for an HttpOnly, SameSite=Strict session
+cookie (`/api/session/redeem`). The cookie is accepted only for a request that
+carries this server's own Origin or Referer. `/api/session/code` mints a fresh
+code for a caller that already holds the key, which is what
+`python3 scripts/new_session_url.py` runs when the printed link is lost. Every
+other route needs the header; `/api/healthz` is the one route that answers
+without it.
 
 Missing or wrong key: `401 {"ok":false,"error":{"code":"Unauthorized"}}`.
 
@@ -132,10 +135,10 @@ Read-only operations (`screen_windows`, `screen_description`,
 While an AutoGUI task runs, the **Live** pane (right rail, or the `L` key) shows
 the current screen picture through BetterWebUI's own server at most once a
 second, the current step, and any risky step waiting for a decision. From there
-you can approve or deny that step, pause, resume, stop, or send "do this instead"
-text that becomes the next turn of the task. The browser calls only
-BetterWebUI; AutoGUI and OSScreenObserver are reached by the server with the
-service key.
+You can approve or deny that step, pause, resume, stop, or send "do this instead"
+text that becomes the next turn of the task. The pane opens by itself when a chat
+starts an AutoGUI task. The browser calls only BetterWebUI; AutoGUI and
+OSScreenObserver are reached by the server with the service key.
 
 | Method | Path | Purpose |
 |---|---|---|

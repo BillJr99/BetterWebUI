@@ -2,7 +2,7 @@
  * /api/services/tools — aggregate tool specs across all three services.
  * Verify the shape includes entries from each enabled service.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => {

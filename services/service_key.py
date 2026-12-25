@@ -68,11 +68,13 @@ def candidate_paths() -> list[Path]:
     """Every file this process may read a key from, nearest first.
 
     The environment decides which one wins; this list is what the lookup walks
-    when no environment variable is set.
+    when no environment variable is set. The peers are sibling checkouts of
+    this repository (``../OSScreenObserver``, ``../AutoGUI``).
     """
     paths = [key_path()]
+    root = key_dir().parent
     for peer in PEER_KEY_DIRS:
-        paths.append(key_path().parent / peer / KEY_DIR_NAME / KEY_FILE_NAME)
+        paths.append(root / peer / KEY_DIR_NAME / KEY_FILE_NAME)
     seen: set[str] = set()
     out: list[Path] = []
     for p in paths:
@@ -145,6 +147,23 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
+def _write_owner_only(path: Path, text: str) -> None:
+    """Create ``path`` with mode 0600 from the first byte.
+
+    ``O_EXCL`` means a second process cannot win the same file, and the mode is
+    set by the OS rather than by a chmod that runs after the key is on disk.
+    An existing file (the ``.new`` temp file) is written in place instead.
+    """
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
 def ensure_key_file(path: Optional[Path] = None) -> tuple[Path, bool]:
     """Create ``path`` (default this repository's key file) when absent.
 
@@ -157,8 +176,7 @@ def ensure_key_file(path: Optional[Path] = None) -> tuple[Path, bool]:
         _chmod_owner_only(target)
         return target, False
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(new_key() + "\n", encoding="utf-8")
-    _chmod_owner_only(target)
+    _write_owner_only(target, new_key() + "\n")
     return target, True
 
 
@@ -167,7 +185,7 @@ def rotate_key_file(path: Optional[Path] = None) -> Path:
     target = path or key_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".new")
-    tmp.write_text(new_key() + "\n", encoding="utf-8")
+    _write_owner_only(tmp, new_key() + "\n")
     _chmod_owner_only(tmp)
     tmp.replace(target)
     return target
@@ -194,6 +212,20 @@ def key_is_ignored(path: Optional[Path] = None) -> bool:
     except OSError:
         return False
     return proc.returncode == 0
+
+
+def request_host(request: "Request") -> str:
+    """The Host header's name, without its port.
+
+    Handles a bracketed IPv6 literal (``[::1]:8765``), a plain ``host:port``
+    and a bare name. ``testclient``/``testserver`` are FastAPI's TestClient
+    defaults and are in the loopback allow list.
+    """
+    host = request.headers.get("host", "")
+    if host.startswith("["):
+        end = host.find("]")
+        return host[1:end] if end != -1 else host
+    return host.split(":", 1)[0]
 
 
 def request_key(request: "Request") -> Optional[str]:

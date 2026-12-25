@@ -3,7 +3,7 @@
  * Backstop for the e2e/chat.spec.ts coverage with explicit assertions on
  * incremental deltas and the final _done event.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSEPost } from '../helpers/sse';
 import { ensureConfigured, pickModel } from './helpers/ui-helpers';
 

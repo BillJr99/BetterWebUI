@@ -99,6 +99,15 @@ if "%AUTOGUI_PORT%"="" set AUTOGUI_PORT=8002
 if "%OSSO_PORT%"==""   set OSSO_PORT=5001
 if "%PORT%"==""        set PORT=8765
 
+REM ── Service key (contract K) ────────────────────────────────────────────────
+REM BetterWebUI creates its own key at first start and hands it to the services
+REM it launches. The key is never printed.
+set KEY_FILE=%~dp0local-keys\service.key
+if not exist "%KEY_FILE%" (
+    python "%~dp0scripts\generate_service_key.py" --path "%KEY_FILE%"
+)
+set GUI_SERVICE_KEY_FILE=%KEY_FILE%
+
 REM ── Derive service base-URLs for BetterWebUI ──────────────────────────────────
 if "%CLK_BASE_URL%"==""    set CLK_BASE_URL=http://localhost:%CLK_PORT%
 if "%AUTOGUI_BASE_URL%"="" set AUTOGUI_BASE_URL=http://localhost:%AUTOGUI_PORT%
@@ -118,7 +127,7 @@ if %ERRORLEVEL%==0 (
 ) else (
     echo Starting CognitiveLoopKernel...
     call :setup_venv "CognitiveLoopKernel"
-    START "BetterWebUI-CLK" /MIN cmd /c "cd /d "%~dp0CognitiveLoopKernel" && set CLK_API_PORT=%CLK_PORT% && set CLK_WORKSPACES_DIR=%CLK_WORKSPACES_DIR% && set CLK_PROVIDER=%OW_PROVIDER% && set CLK_OPENWEBUI_ENDPOINT=%OW_URL% && set CLK_OPENWEBUI_API_KEY=%OW_KEY% && set CLK_OPENWEBUI_MODEL=%OW_MODEL% && .venv\Scripts\python.exe -m clk_harness.api"
+    START "BetterWebUI-CLK" /MIN cmd /c "cd /d "%~dp0CognitiveLoopKernel" && set CLK_API_PORT=%CLK_PORT% && set CLK_WORKSPACES_DIR=%CLK_WORKSPACES_DIR% && set CLK_PROVIDER=%OW_PROVIDER% && set CLK_OPENWEBUI_ENDPOINT=%OW_URL% && set CLK_OPENWEBUI_API_KEY=%OW_KEY% && set CLK_OPENWEBUI_MODEL=%OW_MODEL% && set GUI_SERVICE_KEY_FILE=%KEY_FILE% && .venv\Scripts\python.exe -m clk_harness.api"
     set CLK_STARTED=1
 )
 
@@ -129,7 +138,7 @@ if %ERRORLEVEL%==0 (
 ) else (
     echo Starting AutoGUI...
     call :setup_venv "AutoGUI"
-    START "BetterWebUI-AutoGUI" /MIN cmd /c "cd /d "%~dp0AutoGUI" && set AUTOGUI_API_PORT=%AUTOGUI_PORT% && set OPENWEBUI_BASE_URL=%OW_URL% && set OPENWEBUI_API_KEY=%OW_KEY% && set OPENWEBUI_MODEL=%OW_MODEL% && .venv\Scripts\python.exe api.py"
+    START "BetterWebUI-AutoGUI" /MIN cmd /c "cd /d "%~dp0AutoGUI" && set AUTOGUI_API_PORT=%AUTOGUI_PORT% && set OPENWEBUI_BASE_URL=%OW_URL% && set OPENWEBUI_API_KEY=%OW_KEY% && set OPENWEBUI_MODEL=%OW_MODEL% && set GUI_SERVICE_KEY_FILE=%KEY_FILE% && .venv\Scripts\python.exe api.py"
     set AUTOGUI_STARTED=1
 )
 
@@ -140,13 +149,14 @@ if %ERRORLEVEL%==0 (
 ) else (
     echo Starting OSScreenObserver...
     call :setup_venv "OSScreenObserver"
-    START "BetterWebUI-OSSO" /MIN cmd /c "cd /d "%~dp0OSScreenObserver" && set CLK_PROVIDER=%OW_PROVIDER% && set CLK_OPENWEBUI_ENDPOINT=%OW_URL% && set CLK_OPENWEBUI_API_KEY=%OW_KEY% && set CLK_OPENWEBUI_MODEL=%OW_MODEL% && .venv\Scripts\python.exe main.py"
+    START "BetterWebUI-OSSO" /MIN cmd /c "cd /d "%~dp0OSScreenObserver" && set CLK_PROVIDER=%OW_PROVIDER% && set CLK_OPENWEBUI_ENDPOINT=%OW_URL% && set CLK_OPENWEBUI_API_KEY=%OW_KEY% && set CLK_OPENWEBUI_MODEL=%OW_MODEL% && set GUI_SERVICE_KEY_FILE=%KEY_FILE% && .venv\Scripts\python.exe main.py"
     set OSSO_STARTED=1
 )
 
 echo.
 echo BetterWebUI is starting on http://127.0.0.1:%PORT%
-echo Open that link in your browser. Close this window to stop.
+echo The server prints a one-time sign-in link below. Open that link in your browser.
+echo Close this window to stop.
 echo.
 
 ".venv\Scripts\python.exe" -m uvicorn app:app --host 127.0.0.1 --port %PORT%

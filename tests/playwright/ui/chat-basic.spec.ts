@@ -2,7 +2,7 @@
  * Basic chat flow — send a message, see a response, conversation persists.
  * Asserts outcomes only (response is non-empty), never exact text.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   getLastAssistantText, ensureConfigured, pickModel,

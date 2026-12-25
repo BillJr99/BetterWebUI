@@ -98,8 +98,11 @@ def client(isolated_dirs):
 
     with patch("app.mcp_manager.reconcile", new_callable=AsyncMock):
         with TestClient(app, raise_server_exceptions=True) as c:
+            c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
             code = c.get("/api/session/code").json().get("code", "")
             c.post("/api/session/redeem", json={"code": code})
+            c.headers.pop("X-Service-Key", None)
+            c.headers["Origin"] = "http://testserver"
             yield c
 
 
