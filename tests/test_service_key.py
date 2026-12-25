@@ -427,13 +427,16 @@ class TestSessionCookie:
         assert c.get("/api/private", headers={"Origin": "http://testserver"}).status_code == 401
 
     def test_an_expired_code_does_not_redeem(self, app, monkeypatch):
+        """A code older than five minutes buys nothing, and is gone after that."""
         from services import auth
 
         code = app.new_session_code()  # type: ignore[attr-defined]
-        monkeypatch.setattr(auth, "_pending_codes", {code: 0.0})
-        assert app.new_session_code()  # prune runs on the next mint
+        # Expire this one code without minting another: minting prunes the whole
+        # store, so it would hide the case the test is about.
+        monkeypatch.setitem(auth._pending_codes, code, 0.0)
         c = TestClient(app)
         assert c.post("/api/session/redeem", json={"code": code}).json()["ok"] is False
+        assert code not in auth._pending_codes
 
     def test_public_paths_still_reject_a_foreign_host(self, app):
         c = TestClient(app)
