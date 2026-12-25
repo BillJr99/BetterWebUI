@@ -107,7 +107,20 @@ def main() -> int:
             display = f":{99 + len(results)}"
             # AT-SPI asks the session bus for authorization; without a bus the call blocks forever,
             # so each scene gets its own private dbus session first.
-            bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30)
+            # dbus-launch needs an X display it can write an authority file for.
+            xauth = ROOT / "frames" / ("xauth-%s" % display.lstrip(":"))
+            if not xauth.exists():
+                subprocess.run(["xauth", "add", display, ".", "mit-magic-cookie-1"],
+                               capture_output=True, timeout=20,
+                               env={"DISPLAY": "", "HOME": str(ROOT)})
+                # Xvfb reads its authority from the file; start it with that file so the app and
+                # dbus-launch agree on one.
+                subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24",
+                                "-auth", str(xauth)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            bus_env = dict(os.environ)
+            bus_env["XAUTHORITY"] = str(xauth)
+            bus = subprocess.run(["dbus-launch", "--sh-syntax"], capture_output=True, text=True, timeout=30,
+                                 env={**bus_env, "DISPLAY": display})
             bus_env = dict(os.environ)
             if bus.returncode == 0:
                 for line in bus.stdout.splitlines():
@@ -115,8 +128,7 @@ def main() -> int:
                     if "=" in line and line.startswith(("DBUS_SESSION", "export")):
                         key, value = line.replace("export ", "").split("=", 1)
                         bus_env[key.strip()] = value.strip().strip('"')
-            xvfb = subprocess.Popen([shutil.which("Xvfb"), display, "-screen", "0", "1280x1024x24"],
-                                    env={k: v for k, v in bus_env.items() if k != "DISPLAY"})
+            xvfb = None
             oso_port = str(8800 + len(results))
             oso = None
             try:
@@ -187,7 +199,8 @@ def main() -> int:
             finally:
                 if oso is not None:
                     oso.terminate()
-                xvfb.terminate()
+                if xvfb is not None:
+                    xvfb.terminate()
     finally:
         server.shutdown()
 
