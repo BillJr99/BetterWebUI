@@ -76,6 +76,7 @@ const appGlobals = {
   humanLabelForTool: "readonly",
   friendlyError: "readonly",
   fillTemplate: "readonly",
+  approvalBool: "readonly",
   parseSSEBlock: "readonly",
   signinCodeFromHash: "readonly",
   // static/browser-store.js

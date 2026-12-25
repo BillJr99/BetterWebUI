@@ -10,14 +10,15 @@ panel can pause, stop and answer a risky step, so a remote client must not.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
 
 from services import session
 from services.clients import get_autogui_client
 from services.service_key import host_allowed, split_host
+from services.strict_bool import strict_bool
 
 router = APIRouter()
 
@@ -164,7 +165,7 @@ async def redirect_task(task_id: str, body: dict, request: Request) -> dict:
 
 class ApproveStepIn(BaseModel):
     approval_id: str
-    approved: bool
+    approved: Annotated[bool, BeforeValidator(strict_bool)]
 
 
 @router.post("/api/services/autogui/task/{task_id}/approve-step")

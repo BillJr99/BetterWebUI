@@ -122,3 +122,65 @@ def test_autogui_and_osso_get_the_service_key(monkeypatch):
     for cls in (AutoGUIClient, OSSOClient):
         endpoint = ServiceEndpoint(name="svc", base_url="http://127.0.0.1:9999", health_path="/health", timeout=1)
         assert cls(endpoint)._headers().get("X-Service-Key") == "the-key"
+
+
+# ---------------------------------------------------------------------------
+# Round 4: the gate must not resolve names (H1), and approvals must be strict (M1)
+# ---------------------------------------------------------------------------
+
+
+def test_host_allowed_does_not_resolve_names(service_key_env, monkeypatch):
+    """A name is allowed by list only; resolving it is DNS rebinding."""
+    import services.service_key as sk
+
+    # A record an attacker controls answering 127.0.0.1 must not pass.
+    assert sk.host_allowed("attacker.example") is False
+    assert sk.host_allowed("example.com") is False
+    assert sk.host_allowed("") is False
+    # The lists that do work:
+    assert sk.host_allowed("localhost") is True
+    assert sk.host_allowed("foo.localhost") is True
+    monkeypatch.setenv("BETTERWEBUI_ALLOWED_HOSTS", "docker.internal")
+    assert sk.host_allowed("docker.internal") is True
+    assert sk.host_allowed("other.internal") is False
+
+
+class TestApproveStepContract:
+    """The panel's approve-step takes a real boolean too (M1)."""
+
+    def _client(self):
+        from fastapi.testclient import TestClient
+
+        from app import app as full_app
+
+        c = TestClient(full_app)
+        c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
+        code = c.post("/api/session/code").json()["code"]
+        c.post("/api/session/redeem", json={"code": code})
+        c.headers.pop("X-Service-Key", None)
+        c.headers["Origin"] = "http://testserver"
+        return c
+
+    def test_a_text_answer_is_422(self, service_key_env):
+        c = self._client()
+        for bad in ("yes", "no", "true", 1, 0, None):
+            r = c.post(
+                "/api/services/autogui/task/t/approve-step",
+                json={"approval_id": "a", "approved": bad},
+            )
+            assert r.status_code == 422, (bad, r.status_code)
+
+    def test_a_real_boolean_passes_validation(self, service_key_env):
+        c = self._client()
+        # Accepted past validation: the answer is whatever AutoGUI says (503 here,
+        # because no sibling is running in this test), never a 422.
+        r = c.post(
+            "/api/services/autogui/task/nope/approve-step",
+            json={"approval_id": "a", "approved": True},
+        )
+        assert r.status_code != 422, r.status_code
+        r = c.post(
+            "/api/services/autogui/task/nope/approve-step",
+            json={"approval_id": "a", "approved": False},
+        )
+        assert r.status_code != 422, r.status_code

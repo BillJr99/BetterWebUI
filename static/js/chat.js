@@ -146,10 +146,9 @@ export async function send() {
           method: "POST",
           json: {
             approval_id: data.approval_id,
-            // A real boolean at both ends: the server refuses a string with 422,
-            // and this never coerces "no" into an allow.
-            approved: Boolean(result.approved !== undefined ? result.approved : result),
-            trust_session: Boolean(result.trust_session),
+            // Strictly true, at both ends; see approvalBool.
+            approved: approvalBool(result),
+            trust_session: result.trust_session === true,
             command: result.command,
           },
         });

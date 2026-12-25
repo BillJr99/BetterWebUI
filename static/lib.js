@@ -96,7 +96,14 @@
     return { event: eventName, data: dataStr };
   }
 
-  // The one-time sign-in code from the printed link's fragment (`#code=...`).
+  // An approval answer as a strict boolean. Boolean() would turn "no", "false"
+  // and any object without `approved` (a dismissed dialog returns {}) into an
+  // ALLOW, which is a deny becoming an allow. Only true is true.
+  function approvalBool(result) {
+    return result === true || (result !== null && typeof result === "object" && result.approved === true);
+  }
+
+  // The one-time sign-in code from the printed link's fragment (`#code=...`)
   // Only a fragment that starts with `code=` counts: a `?code=` in the query
   // would already have been sent to the server and logged, which is exactly
   // what putting it after the `#` avoids.
@@ -107,7 +114,7 @@
     return code || null;
   }
 
-  const lib = { escape, humanLabelForTool, friendlyError, fillTemplate, parseSSEBlock, signinCodeFromHash };
+  const lib = { approvalBool, escape, humanLabelForTool, friendlyError, fillTemplate, parseSSEBlock, signinCodeFromHash };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = lib; // Node (unit tests)

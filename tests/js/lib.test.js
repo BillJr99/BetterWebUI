@@ -125,3 +125,16 @@ test("signinCodeFromHash: ignores anything that is not a #code= fragment", () =>
   assert.equal(lib.signinCodeFromHash(null), null);
   assert.equal(lib.signinCodeFromHash("#code="), null);
 });
+
+// ---------------------------------------------------------------------------
+// approvalBool: only a real true allows
+// ---------------------------------------------------------------------------
+
+test("approvalBool: only true is true; text and objects deny", () => {
+  // A dismissed dialog resolves to {} and must not become an allow.
+  assert.equal(lib.approvalBool(true), true);
+  assert.equal(lib.approvalBool({ approved: true }), true);
+  for (const v of ["no", "false", "yes", {}, null, undefined, false, 0, 1, { approved: false }, { approved: "yes" }]) {
+    assert.equal(lib.approvalBool(v), false, `denied: ${JSON.stringify(v)}`);
+  }
+});
