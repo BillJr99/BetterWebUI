@@ -156,6 +156,9 @@ def main() -> int:
                     except Exception:
                         time.sleep(0.5)
                 route = scene.reach.split(" ", 1)[1]
+                # AG scenes name their full URL; keep only the path.
+                if "://" in route:
+                    route = "/" + route.split("://", 1)[1].split("/", 1)[1]
                 reply = urllib.request.urlopen(f"http://127.0.0.1:{ag_port}{route}", timeout=10)
                 answer = json.loads(reply.read().decode())
                 seen = bool(answer) and (answer.get("ok") is True or "tools" in answer)
