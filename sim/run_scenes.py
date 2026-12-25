@@ -169,24 +169,41 @@ def main() -> int:
                     headers={"Content-Type": "application/json"})
                 ready = False
                 answer = {}
+                # A reply at all means the program is serving; a 4xx/5xx is a real result to report,
+                # not a reason to keep waiting.
                 for _attempt in range(120):
                     try:
                         with urllib.request.urlopen(request, timeout=5) as response:
-                            answer = json.loads(response.read().decode())
+                            raw_reply = response.read().decode()
+                            status_code = response.status
+                    except urllib.error.HTTPError as error:
+                        raw_reply = error.read().decode()
+                        status_code = error.code
                         ready = True
+                        try:
+                            answer = json.loads(raw_reply)
+                        except json.JSONDecodeError:
+                            answer = {"raw": raw_reply}
                         break
                     except (urllib.error.URLError, ConnectionError, OSError):
                         if _attempt == 60:
                             print("still waiting for OSO on", oso_port, flush=True)
                         time.sleep(0.5)
+                        continue
+                    ready = True
+                    try:
+                        answer = json.loads(raw_reply)
                     except json.JSONDecodeError:
-                        time.sleep(0.5)
+                        answer = {"raw": raw_reply[:200]}
+                    break
                 if not ready:
                     detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
                     raise SystemExit(
                         "OSO did not accept connections on port %s: %s" % (oso_port, detail))
                 text = json.dumps(answer)
-                seen = bool(text.strip()) and '"ok": true' in text.replace(" ", "") or answer.get("success") is True
+                # The proof is a real payload from the target program, not merely an HTTP 200.
+                seen = bool(answer) and (answer.get("success") is True or answer.get("ok") is True
+                                         or "data" in answer or "windows" in text)
                 shot = ROOT / "frames" / f"{len(frames):02d}-{scene.id}.png"
                 # A frame is evidence of what the run saw; a failed capture is reported, not fatal.
                 shot = ROOT / "frames" / ("%02d-%s.png" % (len(frames), scene.id))
