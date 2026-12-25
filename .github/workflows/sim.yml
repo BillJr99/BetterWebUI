@@ -37,5 +37,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             xvfb xdotool x11-utils xterm dbus at-spi2-core gnome-calculator chromium
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the three programs
+        run: |
+          python3 -m pip install --quiet -r OSScreenObserver/requirements.txt
+          python3 -m pip install --quiet -r AutoGUI/requirements.txt
+          python3 -m pip install --quiet -e ./OSScreenObserver -e ./AutoGUI
+
       - name: Run the scenes
         run: python3 sim/run_scenes.py

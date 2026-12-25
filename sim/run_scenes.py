@@ -125,7 +125,18 @@ def main() -> int:
                     request = urllib.request.Request(
                         f"http://127.0.0.1:{oso_port}/api/tool/get_capabilities", data=body,
                         headers={"Content-Type": "application/json"})
-                    with urllib.request.urlopen(request, timeout=10) as response:
+                    ready = False
+                    answer = {}
+                    for _attempt in range(30):
+                        try:
+                            with urllib.request.urlopen(request, timeout=5) as response:
+                                answer = json.loads(response.read().decode())
+                            ready = True
+                            break
+                        except (urllib.error.URLError, ConnectionError, OSError):
+                            time.sleep(0.5)
+                    if not ready:
+                        raise SystemExit(f"OSO did not accept connections on port {oso_port}")
                         answer = json.loads(response.read().decode())
                     text = json.dumps(answer)
                     seen = any(name in text for name in ("AT-SPI", "LinuxAdapter", "atspi"))
