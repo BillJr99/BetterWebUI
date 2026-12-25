@@ -66,7 +66,7 @@ jobs:
 
       - name: Create the service key (contract K)
         run: |
-          python scripts/generate_service_key.py --path local-keys/service.key
+          python scripts/generate_service_key.py --root .
           echo "GUI_SERVICE_KEY=$(cat local-keys/service.key)" >> "$GITHUB_ENV"
 
       - name: Start server in background
@@ -400,7 +400,7 @@ jobs:
       # it must exist before `up` or Docker creates a directory in its place.
       - name: Create the service key the stack shares (contract K)
         run: |
-          python scripts/generate_service_key.py --path local-keys/service.key
+          python scripts/generate_service_key.py --root .
           echo "GUI_SERVICE_KEY=$(cat local-keys/service.key)" >> "$GITHUB_ENV"
           echo "GUI_SERVICE_KEY_FILE=$PWD/local-keys/service.key" >> "$GITHUB_ENV"
 
