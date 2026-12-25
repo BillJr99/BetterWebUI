@@ -1,3 +1,5 @@
+import type { APIRequestContext } from '@playwright/test';
+
 export interface SSEEvent {
   [key: string]: unknown;
   _seq?: number;
@@ -9,10 +11,16 @@ interface FetchSSEOptions {
   body?: unknown;
   maxEvents?: number;
   timeoutMs?: number;
+  /**
+   * A signed-in request context. The server gates `/api/chat` behind the session
+   * cookie, so a bare fetch gets a 401 and no events at all; passing the fixture's
+   * context carries the cookie. Omitted, the call is anonymous.
+   */
+  ctx?: APIRequestContext;
 }
 
 async function fetchSSE(url: string, opts: FetchSSEOptions = {}): Promise<SSEEvent[]> {
-  const { method = 'GET', body, maxEvents = 50, timeoutMs = 60000 } = opts;
+  const { method = 'GET', body, maxEvents = 50, timeoutMs = 60000, ctx } = opts;
   const events: SSEEvent[] = [];
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -26,6 +34,13 @@ async function fetchSSE(url: string, opts: FetchSSEOptions = {}): Promise<SSEEve
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     };
+    // A signed-in context lends its cookie, which is what the gate asks a
+    // browser for; a bare fetch would be refused before any event arrives.
+    if (ctx) {
+      const state = await ctx.storageState();
+      const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+      if (cookie) fetchOpts.headers = { ...fetchOpts.headers, Cookie: cookie };
+    }
     const res = await fetch(url, fetchOpts);
     if (!res.body) throw new Error('No body in SSE response');
     const reader = res.body.getReader();
@@ -57,6 +72,12 @@ export async function collectSSE(url: string, maxEvents = 50, timeoutMs = 60000)
   return fetchSSE(url, { maxEvents, timeoutMs });
 }
 
-export async function collectSSEPost(url: string, body: unknown, maxEvents = 50, timeoutMs = 60000): Promise<SSEEvent[]> {
-  return fetchSSE(url, { method: 'POST', body, maxEvents, timeoutMs });
+export async function collectSSEPost(
+  url: string,
+  body: unknown,
+  maxEvents = 50,
+  timeoutMs = 60000,
+  ctx?: APIRequestContext,
+): Promise<SSEEvent[]> {
+  return fetchSSE(url, { method: 'POST', body, maxEvents, timeoutMs, ctx });
 }
