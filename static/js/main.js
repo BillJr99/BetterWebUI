@@ -341,10 +341,11 @@ export function wireEvents() {
 // ---------------------------------------------------------------------------
 
 export async function init() {
-  // The API calls below all need the session cookie, so the one-time code in the
-  // URL is spent first. Without a code the page shows the sign-in notice and
-  // stops; opening the printed link (same tab) boots the app.
-  if (!(await initSession())) return;
+  // Spend the one-time code in the URL first. The app still boots without a
+  // session: a tab that already holds a cookie needs no code, and a tab with
+  // neither gets the server's 401s, which surface as the sign-in notice rather
+  // than a dead page.
+  await initSession();
   wireTabs();
   wireEvents();
   initMic();

@@ -12,6 +12,12 @@ export async function api(path, opts = {}) {
     ...opts,
     body: opts.json ? JSON.stringify(opts.json) : opts.body,
   });
+  if (res.status === 401 && path.startsWith("/api/")) {
+    // The session is gone or was never issued. Tell the operator instead of
+    // leaving a page full of failed calls.
+    const { showSignInNotice } = await import("./session.js");
+    showSignInNotice("The server refused this page's session (401).");
+  }
   if (!res.ok) {
     const text = await res.text();
     const err = new Error(`${res.status}: ${text}`);

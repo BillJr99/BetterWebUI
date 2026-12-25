@@ -2,12 +2,21 @@
 //
 // The server prints a URL whose fragment carries a one-time code
 // (`/#code=...`). It is in the fragment on purpose: a fragment is never sent to
-// the server and never lands in a Referer header, so the code stays out of
-// logs. This module redeems it for a session cookie, removes it from the
-// address bar, and shows a plain notice when there is no code to redeem.
+// the server and never lands in a Referer header, so the code stays out of logs.
+//
+// A tab that already holds a valid cookie needs no code, so this module does not
+// block on load. It redeems a code when there is one, then checks whether the
+// session is accepted; only a refusal shows the notice, and the notice can be
+// dismissed so the page stays usable while the operator finds the printed link.
 const OVERLAY_ID = "session-overlay";
 
-function showNotice() {
+let checked = false;
+
+export function showSignInNotice(message) {
+  showNotice(message);
+}
+
+function showNotice(message) {
   let el = document.getElementById(OVERLAY_ID);
   if (!el) {
     el = document.createElement("div");
@@ -17,7 +26,6 @@ function showNotice() {
     el.setAttribute("aria-labelledby", "session-overlay-title");
     document.body.appendChild(el);
   }
-  el.hidden = false;
   el.innerHTML = "";
   const card = document.createElement("div");
   card.className = "session-card";
@@ -31,18 +39,29 @@ function showNotice() {
     "This page cannot reach the server until it signs in. Start BetterWebUI and open the link its console prints. " +
     "If that link is gone, run: python3 scripts/new_session_url.py";
 
-  const code = document.createElement("p");
-  code.className = "status-line";
-  code.id = "session-overlay-status";
+  const status = document.createElement("p");
+  status.className = "status-line";
+  status.id = "session-overlay-status";
+  status.textContent = message || "";
 
   const retry = document.createElement("button");
   retry.className = "primary";
   retry.type = "button";
   retry.textContent = "I opened the link — check again";
-  retry.addEventListener("click", () => { el.hidden = true; void redeem(); });
+  retry.addEventListener("click", async () => {
+    el.hidden = true;
+    const ok = await redeem();
+    if (!ok) showNotice("Still no session. Open the printed link in this tab.");
+  });
 
-  card.append(title, body, code, retry);
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "Dismiss";
+  dismiss.addEventListener("click", () => { el.hidden = true; });
+
+  card.append(title, body, status, retry, dismiss);
   el.appendChild(card);
+  el.hidden = false;
 }
 
 function clearFragment() {
@@ -54,10 +73,7 @@ function clearFragment() {
 async function redeem() {
   const params = new URLSearchParams(location.hash.slice(1));
   const code = params.get("code");
-  if (!code) {
-    showNotice();
-    return false;
-  }
+  if (!code) return false;
   try {
     const res = await fetch("/api/session/redeem", {
       method: "POST",
@@ -68,18 +84,32 @@ async function redeem() {
     clearFragment();
     return true;
   } catch (e) {
-    const status = document.getElementById("session-overlay-status");
-    if (status) status.textContent = `Could not sign in: ${e.message}`;
-    showNotice();
+    showNotice(`Could not sign in: ${e.message}`);
     return false;
   }
 }
 
-let started = false;
+/** True when the server accepts this browser's session. */
+async function sessionAccepted() {
+  try {
+    const res = await fetch("/api/healthz");
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
-/** Redeem the code in the URL, then let the app boot. Idempotent. */
+/**
+ * Spend the code in the URL, then decide whether the app may boot.
+ *
+ * Returns true when the server will answer this tab. Idempotent: the first call
+ * does the work, later calls report the same answer.
+ */
 export async function initSession() {
-  if (started) return true;
-  started = true;
-  return await redeem();
+  if (checked) return sessionAccepted();
+  checked = true;
+  if (await redeem()) return true;
+  if (await sessionAccepted()) return true;
+  showNotice("");
+  return false;
 }

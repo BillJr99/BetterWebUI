@@ -238,6 +238,26 @@ class TestStyleCss:
 # app.js — required functions and SSE handlers
 # ===========================================================================
 
+SESSION_JS = (STATIC / "js" / "session.js").read_text(encoding="utf-8")
+
+
+class TestSessionGate:
+    """The sign-in notice must never make the page unusable."""
+
+    def test_the_app_boots_without_a_session(self):
+        main_js = (STATIC / "js" / "main.js").read_text(encoding="utf-8")
+        assert "await initSession();" in main_js
+        # It used to return early, leaving a dead page.
+        assert "if (!(await initSession())) return;" not in main_js
+
+    def test_the_notice_can_be_dismissed(self):
+        assert "Dismiss" in SESSION_JS
+        assert "el.hidden = true" in SESSION_JS
+
+    def test_no_code_still_probes_the_session(self):
+        assert "sessionAccepted" in SESSION_JS
+
+
 class TestAppJs:
     def test_has_api_helper(self):
         assert "async function api(" in APP_JS
