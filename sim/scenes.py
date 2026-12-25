@@ -7,6 +7,7 @@ whose proof is only "the call returned ok" is not finished.
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 
 
@@ -138,6 +139,30 @@ def _build() -> tuple[Scene, ...]:
         steps=("start AG's API", "GET /api/healthz", "read ok"),
         group="ag-api",
     ))
+
+    # BetterWebUI's read-only GET routes are safe to call; the writes (POST/PUT/DELETE) stay out of a
+    # suite, because a run must never delete a workspace or send anything.
+    import urllib.parse as _parse
+    routes = sorted(set(re.findall(
+        r'@router\.(get|post|put|delete)\("([^"]+)"',
+        "".join(Path(f).read_text() for f in Path("routers").glob("*.py"))
+        + Path("app.py").read_text())))
+    existing = {scene.reach.split(" ", 1)[-1] for scene in scenes}
+    for verb, route in routes:
+        if verb != "get":
+            continue
+        key = f"GET {route}"
+        if key in existing:
+            continue
+        scenes.append(Scene(
+            id=f"bwu.{route.strip('/').replace('/', '.')}",
+            repo="BetterWebUI",
+            feature=f"{route} answers on a fresh server",
+            reach=key,
+            effect="a real HTTP reply with a status and a body, not a connection error",
+            steps=("start BetterWebUI on this runner", f"GET {route}", "read the status"),
+            group="bwu-get",
+        ))
     return tuple(scenes)
 
 

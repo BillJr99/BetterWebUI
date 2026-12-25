@@ -141,6 +141,28 @@ def main() -> int:
                     if "=" in line and line.startswith(("DBUS_SESSION", "export")):
                         key, value = line.replace("export ", "").split("=", 1)
                         bus_env[key.strip()] = value.strip().strip('"')
+            if scene.repo == "BetterWebUI":
+                # BWU scenes boot the real FastAPI app and call its own read-only routes.
+                bwu_port = "8011"
+                log = open("/tmp/bwu-%s.log" % display.lstrip(":"), "w")
+                subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--port", bwu_port],
+                                 cwd=str(ROOT), env={**bus_env, "PATH": "/usr/bin:/bin"},
+                                 stdout=log, stderr=log)
+                for _warm in range(120):
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{bwu_port}/api/health", timeout=5).read()
+                        break
+                    except Exception:
+                        time.sleep(0.5)
+                route = scene.reach.split(" ", 1)[1]
+                try:
+                    reply = urllib.request.urlopen(f"http://127.0.0.1:{bwu_port}{route}", timeout=10)
+                    answer = {"ok": reply.status < 400, "status": reply.status}
+                except urllib.error.HTTPError as error:
+                    answer = {"ok": error.code < 500, "status": error.code}
+                seen = bool(answer) and answer.get("ok") is True
+                results[scene.id] = {"effect_seen": seen, "steps": list(scene.steps)}
+                continue
             if scene.repo == "AutoGUI":
                 # AG scenes boot the real AutoGUI API and call its own routes.
                 ag_port = str(8765)
