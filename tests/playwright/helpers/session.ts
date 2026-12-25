@@ -9,9 +9,20 @@
  * A context here is not a browser tab, so it sends no Origin of its own; every
  * call adds this server's own Origin, which is what makes the cookie count.
  */
-import { APIRequestContext, request } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
+
+import { APIRequestContext, Cookie, request } from '@playwright/test';
 
 const SERVICE_KEY = process.env.GUI_SERVICE_KEY ?? '';
+
+/**
+ * Where the signed-in cookie is written for the test run. A browser tab cannot
+ * read the sign-in link the server prints at start, and Playwright's own
+ * `request` fixture starts with an empty jar, so the setup signs in once and
+ * this file is how the rest of the run gets the same session.
+ */
+export const STORAGE_STATE = path.join(__dirname, '..', 'auth-storage-state.json');
 
 let cached: { baseURL: string; ctx: APIRequestContext } | null = null;
 
@@ -45,6 +56,17 @@ export async function signedInContext(baseURL: string): Promise<APIRequestContex
     await ctx.dispose();
     throw new Error(`POST /api/session/redeem -> ${redeemRes.status()}`);
   }
+  // Leave the session where every other fixture can load it: a browser tab and
+  // Playwright's own `request` both start with an empty jar otherwise.
+  fs.writeFileSync(STORAGE_STATE, JSON.stringify(await ctx.storageState()));
   cached = { baseURL, ctx };
   return ctx;
+}
+
+/** The signed-in cookie, or null when the setup did not write one. */
+export function readSessionCookie(): Cookie | null {
+  if (!fs.existsSync(STORAGE_STATE)) return null;
+  const state = JSON.parse(fs.readFileSync(STORAGE_STATE, 'utf8'));
+  const cookies: Cookie[] = state.cookies ?? [];
+  return cookies.find((c) => c.name === 'bwui_service') ?? null;
 }

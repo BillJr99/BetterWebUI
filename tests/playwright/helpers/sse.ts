@@ -40,6 +40,10 @@ async function fetchSSE(url: string, opts: FetchSSEOptions = {}): Promise<SSEEve
       const state = await ctx.storageState();
       const cookie = state.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
       if (cookie) fetchOpts.headers = { ...fetchOpts.headers, Cookie: cookie };
+      // The server accepts a session cookie only from its own origin, so the
+      // Origin header is as necessary as the cookie.
+      const origin = new URL(url).origin;
+      fetchOpts.headers = { ...fetchOpts.headers, Origin: origin };
     }
     const res = await fetch(url, fetchOpts);
     if (!res.body) throw new Error('No body in SSE response');

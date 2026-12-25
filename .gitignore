@@ -51,3 +51,6 @@ deploy/.env
 
 # The service-to-service key (contract K): created locally, never committed.
 /local-keys/
+
+# The Playwright session cookie the setup writes for a test run.
+/tests/playwright/auth-storage-state.json
