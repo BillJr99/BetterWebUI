@@ -122,7 +122,8 @@ def main() -> int:
                 # The proof has to come from the program; here it is the title the WM reports.
                 if scene.id.endswith("get_capabilities"):
                     # The proof is the adapter a real OSO reports on this display.
-                    body = json.dumps({"tool": "get_capabilities"}).encode()
+                    # The generic tool console takes the tool's own arguments, not a wrapper.
+                    body = b"{}"
                     request = urllib.request.Request(
                         f"http://127.0.0.1:{oso_port}/api/tool/get_capabilities", data=body,
                         headers={"Content-Type": "application/json"})
@@ -141,7 +142,6 @@ def main() -> int:
                         raise SystemExit(
                             "OSO did not accept connections on port %s: %s"
                             % (oso_port, detail))
-                        answer = json.loads(response.read().decode())
                     text = json.dumps(answer)
                     seen = any(name in text for name in ("AT-SPI", "LinuxAdapter", "atspi"))
                 else:
