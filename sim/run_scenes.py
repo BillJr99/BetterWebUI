@@ -229,6 +229,8 @@ def main() -> int:
                             shot.write_bytes(b"")
                 except (OSError, subprocess.TimeoutExpired):
                     shot.write_bytes(b"")
+                if not seen:
+                    print("no effect:", scene.id, route, json.dumps(answer)[:200], flush=True)
                 frames.append({"scene": scene.id, "route": route, "ok": seen,
                                "shot": shot.name if shot.exists() else None})
                 results[scene.id] = {
