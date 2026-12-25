@@ -124,10 +124,12 @@ def main() -> int:
                 time.sleep(1.0)
                 # The proof has to come from the program; here it is the title the WM reports.
                 # Every other scene posts its own route and reads the reply a real OSO gives.
-                route = scene.reach.split("REST POST ", 1)[-1].split(" ", 1)[0]
-                body = b"{}"
+                parts = scene.reach.split(" ", 2)
+                verb, route = parts[1], parts[2]
+                # GET routes take no body; the action console takes an empty argument set.
+                data = None if verb == "GET" else b"{}"
                 request = urllib.request.Request(
-                    f"http://127.0.0.1:{oso_port}{route}", data=body,
+                    f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
                     headers={"Content-Type": "application/json"})
                 ready = False
                 answer = {}

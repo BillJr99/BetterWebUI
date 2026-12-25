@@ -22,36 +22,36 @@ class Scene:
 
 # One scene per OSO tool, each naming the route it really posts to. The route names come from
 # OSScreenObserver/web_inspector/views.py, not from a guess.
-OSO_TOOL_ROUTES: tuple[tuple[str, str, str], ...] = (
-    ("get_screenshot", "screenshot", "a PNG of the display"),
-    ("snapshot", "snapshot", "the element tree JSON"),
-    ("list_windows", "windows", "a window list that includes xterm"),
-    ("observe_window", "structure", "the structure of the focused window"),
-    ("get_window_structure", "structure", "the same structure again"),
-    ("get_visible_areas", "visible_areas", "the visible region of the display"),
-    ("find_element", "find_element", "a role, name and bounds for the window"),
-    ("focus_element", "bring_to_foreground", "xterm comes to the front"),
-    ("invoke_element", "action/element_invoke", "the menu item takes effect"),
-    ("click_element", "action/element_click", "a click lands inside the window"),
-    ("hover_element", "hover", "the pointer rests on the window"),
-    ("right_click_element", "action/right_click_at", "a right click lands"),
-    ("double_click_element", "action/click_at", "a double click lands"),
-    ("drag", "drag", "the drag changes a window position"),
-    ("scroll", "action/scroll", "the scroll reaches the window"),
-    ("type_text", "action/type", "typed characters reach the buffer"),
-    ("press_key", "action/key", "the key reaches the buffer"),
-    ("wait_for", "wait_for", "the wait resolves to the window state"),
+OSO_TOOL_ROUTES: tuple[tuple[str, str, str, str], ...] = (
+    ("get_screenshot", "GET", "/api/screenshot", "a PNG of the display"),
+    ("snapshot", "GET", "/api/snapshot", "the element tree JSON"),
+    ("list_windows", "GET", "/api/windows", "a window list that includes xterm"),
+    ("observe_window", "GET", "/api/structure", "the structure of the focused window"),
+    ("get_window_structure", "GET", "/api/structure", "the same structure again"),
+    ("get_visible_areas", "GET", "/api/visible_areas", "the visible region of the display"),
+    ("find_element", "GET", "/api/find_element", "a role, name and bounds for the window"),
+    ("focus_element", "GET", "/api/bring_to_foreground", "xterm comes to the front"),
+    ("invoke_element", "POST", "/api/action", "the menu item takes effect"),
+    ("click_element", "POST", "/api/action", "a click lands inside the window"),
+    ("hover_element", "POST", "/api/hover", "the pointer rests on the window"),
+    ("right_click_element", "POST", "/api/action", "a right click lands"),
+    ("double_click_element", "POST", "/api/action", "a double click lands"),
+    ("drag", "POST", "/api/drag", "the drag changes a window position"),
+    ("scroll", "POST", "/api/action", "the scroll reaches the window"),
+    ("type_text", "POST", "/api/action", "typed characters reach the buffer"),
+    ("press_key", "POST", "/api/action", "the key reaches the buffer"),
+    ("wait_for", "POST", "/api/wait_for", "the wait resolves to the window state"),
 )
 
 
 def _build() -> tuple[Scene, ...]:
     scenes: list[Scene] = []
-    for tool, route, proof in OSO_TOOL_ROUTES:
+    for tool, verb, route, proof in OSO_TOOL_ROUTES:
         scenes.append(Scene(
             id=f"oso.{tool}",
             repo="OSScreenObserver",
             feature=f"{tool} reaches the real screen reader",
-            reach=f"REST POST /api/{route} {{}}",
+            reach=f"REST {verb} {route}",
             effect=proof,
             steps=("start xterm with a known title on this display",
                    f"POST /api/{route} and read the reply",
