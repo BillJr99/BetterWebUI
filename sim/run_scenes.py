@@ -109,11 +109,12 @@ def main() -> int:
             oso = None
             try:
                 time.sleep(1.5)
-                if shutil.which("OSScreenObserver"):
-                    oso = subprocess.Popen([sys.executable, "main.py", "--port", oso_port],
-                                         cwd=str(ROOT / "OSScreenObserver"),
-                                         env={"DISPLAY": display, "PATH": "/usr/bin:/bin"})
-                    time.sleep(1.0)
+                log = open("/tmp/oso-%s.log" % oso_port, "w")
+                oso = subprocess.Popen(
+                    [sys.executable, "main.py", "--port", oso_port],
+                    cwd=str(ROOT / "OSScreenObserver"),
+                    env={"DISPLAY": display, "PATH": "/usr/bin:/bin"},
+                    stdout=log, stderr=log)
                 env = {"DISPLAY": display, "PATH": "/usr/bin:/bin"}
                 term = subprocess.Popen(["xterm", "-title", scene.id, "-e", "bash", "--norc"],
                                         env=env)
@@ -136,7 +137,10 @@ def main() -> int:
                         except (urllib.error.URLError, ConnectionError, OSError):
                             time.sleep(0.5)
                     if not ready:
-                        raise SystemExit(f"OSO did not accept connections on port {oso_port}")
+                        detail = Path("/tmp/oso-%s.log" % oso_port).read_text()[-600:]
+                        raise SystemExit(
+                            "OSO did not accept connections on port %s: %s"
+                            % (oso_port, detail))
                         answer = json.loads(response.read().decode())
                     text = json.dumps(answer)
                     seen = any(name in text for name in ("AT-SPI", "LinuxAdapter", "atspi"))
