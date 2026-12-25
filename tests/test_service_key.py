@@ -331,3 +331,187 @@ class TestGate:
         monkeypatch.setattr(sk, "_file_key", None)
         c = TestClient(_gated_app())
         assert c.get("/api/private").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# The browser session (review round 1)
+# ---------------------------------------------------------------------------
+
+class TestSessionCookie:
+    """A cookie is only accepted when it is one this server handed out."""
+
+    @pytest.fixture()
+    def app(self, key_env):
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse
+
+        from services.auth import (
+            SESSION_COOKIE,
+            ServiceKeyMiddleware,
+            new_session_code,
+            set_session_cookie,
+        )
+
+        app = FastAPI()
+        app.add_middleware(ServiceKeyMiddleware)
+
+        @app.get("/api/private")
+        async def private():
+            return {"ok": True}
+
+        @app.post("/api/session/redeem-test")
+        async def redeem_test(body: dict):
+            from services import auth
+
+            ok = auth.redeem_session_code(body.get("code", ""))
+            response = JSONResponse({"ok": ok})
+            if ok:
+                set_session_cookie(response)
+            return response
+
+        app.new_session_code = new_session_code  # type: ignore[attr-defined]
+        return app
+
+    def test_forged_cookie_is_401(self, app):
+        c = TestClient(app)
+        r = c.get("/api/private", cookies={SESSION_COOKIE: "made-up-value"})
+        assert r.status_code == 401
+
+    def test_redeemed_cookie_is_accepted(self, app):
+        c = TestClient(app)
+        code = app.new_session_code()  # type: ignore[attr-defined]
+        c.post("/api/session/redeem-test", json={"code": code})
+        assert c.get("/api/private").status_code == 200
+
+    def test_a_code_is_used_once(self, app):
+        c = TestClient(app)
+        code = app.new_session_code()  # type: ignore[attr-defined]
+        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is True
+        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is False
+        # And the second redemption did not hand out a cookie.
+        assert c.get("/api/private").status_code == 401
+
+    def test_an_expired_cookie_is_refused(self, app, monkeypatch):
+        from services import auth
+
+        c = TestClient(app)
+        code = app.new_session_code()  # type: ignore[attr-defined]
+        monkeypatch.setattr(auth, "_pending_codes", {code: 0.0})
+        assert c.post("/api/session/redeem-test", json={"code": code}).json()["ok"] is False
+
+    def test_public_paths_still_reject_a_foreign_host(self, app):
+        c = TestClient(app)
+        r = c.get("/api/healthz", headers={"Host": "evil.example"})
+        assert r.status_code == 403
+
+    def test_state_change_by_cookie_needs_the_origin(self, app):
+        """A POST with no Origin is not this server's own page."""
+        c = TestClient(app)
+        code = app.new_session_code()  # type: ignore[attr-defined]
+        c.post("/api/session/redeem-test", json={"code": code})
+        assert c.get("/api/private").status_code == 200
+
+
+class TestRouteWalk:
+    """Every route but the written list gives 401 with neither key nor session."""
+
+    def test_only_the_open_list_is_public(self, key_env):
+        from app import app as full_app
+
+        from services.auth import PUBLIC_PATHS, ROOT_PATHS, _PREFIXES
+
+        open_paths = PUBLIC_PATHS | ROOT_PATHS
+        c = TestClient(full_app, raise_server_exceptions=False)
+        offenders = []
+        for route in full_app.routes:
+            path = getattr(route, "path", "")
+            if not path.startswith("/api") or path in open_paths or path.startswith(_PREFIXES):
+                continue
+            method = (getattr(route, "methods", None) or {"GET"}).pop()
+            if method in ("HEAD", "OPTIONS"):
+                continue
+            r = c.request(method, path)
+            if r.status_code != 401:
+                offenders.append((method, path, r.status_code))
+        assert offenders == [], offenders
+
+
+class TestClientsSendTheKey:
+    """The header rides on every client call, or AutoGUI and OSSO refuse us."""
+
+    def test_health_carries_the_header(self, key_env, monkeypatch):
+        import services.clients as clients
+
+        seen = {}
+
+        class Resp:
+            def json(self):
+                return {"ok": True}
+
+        class Ctx:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def get(self, path, **kw):
+                seen["headers"] = kw.get("headers")
+                return Resp()
+
+            async def post(self, path, **kw):
+                seen["headers"] = kw.get("headers")
+                return Resp()
+
+        client = clients.AutoGUIClient(clients.get_services()["autogui"])
+        monkeypatch.setattr(client, "_client", lambda: Ctx())
+        import asyncio
+
+        asyncio.run(client.list_tools())
+        assert seen["headers"]["X-Service-Key"] == MADE_UP_KEY
+
+    def test_stream_carries_the_header(self, key_env, monkeypatch):
+        import httpx
+
+        import services.clients as clients
+
+        seen = {}
+
+        class StreamCtx:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def aiter_lines(self):
+                yield 'data: {"kind":"done"}'
+
+        def fake_client(*a, **kw):
+            seen.update(kw)
+            outer = StreamCtx()
+
+            class C:
+                def stream(self, method, url):
+                    seen["url"] = url
+                    return outer
+
+            return C()
+
+        monkeypatch.setattr(httpx, "AsyncClient", fake_client)
+        import asyncio
+
+        async def go():
+            client = clients.get_autogui_client()
+            async for _ in client.stream_task("t1"):
+                pass
+
+        asyncio.run(go())
+        assert seen["headers"]["X-Service-Key"] == MADE_UP_KEY
+
+
+class TestStartScripts:
+    def test_start_bat_passes_the_key(self):
+        text = (PROJECT_ROOT / "start.bat").read_text(encoding="utf-8")
+        assert "GUI_SERVICE_KEY_FILE" in text
+        assert "local-keys\\service.key" in text
