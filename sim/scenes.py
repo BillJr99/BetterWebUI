@@ -70,6 +70,21 @@ def _build() -> tuple[Scene, ...]:
     # The generic console route covers every registered tool, so each inventory row for OSO gets a
     # scene by name. Each proves only that the real tool answers with its own payload or a named error.
     inventory = (Path(__file__).resolve().parents[1] / "INVENTORY.md").read_text()
+    # Arguments the real tools asked for on run 51811550180; without them the tool answers a named
+    # BadRequest, which is no result.
+    arguments = {
+        "assert_state": {"predicates": [{"name": "window_count", "op": "gte", "value": 1}]},
+        "bring_to_foreground": {"window_index": 0},
+        "get_ocr": {"window_index": 0},
+        "load_scenario": {"path": "/dev/null"},
+        "replay_start": {"path": "/dev/null"},
+        "select_option": {"option_name": "1"},
+        "propose_action": {"action": "click_at", "x": 5, "y": 5},
+        "set_value": {"value": "sim"},
+        "scroll": {"value": "-3"},
+        "key_into_element": {"keys": "Return"},
+        "wait_for": {"any_of": [{"role": "terminal"}], "timeout_ms": 200},
+    }
     for line in inventory.splitlines():
         cells = [c.strip() for c in line.strip("|").split("|")]
         if len(cells) < 7 or cells[1] != "OSScreenObserver":
@@ -83,12 +98,42 @@ def _build() -> tuple[Scene, ...]:
             repo="OSScreenObserver",
             feature=f"{tool} is reachable through the real console route",
             reach=f"POST /api/tool/{tool}",
-            payload={},
+            payload=dict(arguments.get(tool, {})),
             effect="the tool answers with its own real payload or a named error",
             steps=("start a clean display", f"POST /api/tool/{tool} with no arguments",
                    "read the reply"),
             group="console",
         ))
+
+    # AutoGUI's tools are exposed through its real REST API. The scene boots AG and asks for the
+    # registered list, so a tool that is not registered turns the run red.
+    scenes.append(Scene(
+        id="ag.api.tools",
+        repo="AutoGUI",
+        feature="/api/tools lists every tool the real registry holds",
+        reach="GET http://127.0.0.1:8765/api/tools",
+        effect="a JSON list of tool names from ToolRegistry.schemas",
+        steps=("start AG's API on this runner", "GET /api/tools", "read the names"),
+        group="ag-api",
+    ))
+    scenes.append(Scene(
+        id="ag.api.capabilities",
+        repo="AutoGUI",
+        feature="/api/capabilities reports what the API can do",
+        reach="GET http://127.0.0.1:8765/api/capabilities",
+        effect="a JSON body naming the capabilities",
+        steps=("start AG's API", "GET /api/capabilities", "read the body"),
+        group="ag-api",
+    ))
+    scenes.append(Scene(
+        id="ag.api.healthz",
+        repo="AutoGUI",
+        feature="/api/healthz answers while the API is up",
+        reach="GET http://127.0.0.1:8765/api/healthz",
+        effect="ok true",
+        steps=("start AG's API", "GET /api/healthz", "read ok"),
+        group="ag-api",
+    ))
     return tuple(scenes)
 
 
