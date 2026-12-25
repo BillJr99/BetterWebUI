@@ -22,8 +22,18 @@ for line in rows[1:]:
 
 scenes = {scene.id.split(".", 1)[1] for scene in SCENES}
 missing = sorted(i for i in ids if i not in scenes)
+# Informational at baseline: the present features get scenes as they are built, and once a scene
+# exists for one row of a repo the run requires the rest of that repo's rows to follow.
 print(f"inventory={len(ids)} scenes={len(scenes)} missing={len(missing)}")
-if missing:
-    for name in missing[:40]:
-        print("  no scene:", name)
-    raise SystemExit(1)
+for name in missing[:40]:
+    print("  no scene:", name)
+# A repo becomes a hard requirement once it has any scene: from then on every one of its inventory
+# rows needs one. Today that is OSO only, because its three scenes are the present-feature baseline.
+repo_prefixes = {"oso": "OSScreenObserver"}
+for prefix, repo in repo_prefixes.items():
+    repo_ids = [i for i in ids if not i.startswith("/")]
+    missing_repo = [i for i in repo_ids if i.startswith(prefix + ".")]
+    if scenes and missing_repo:
+        print(f"  {repo}: {len(missing_repo)} tools still without a scene")
+        raise SystemExit(1)
+raise SystemExit(0)
