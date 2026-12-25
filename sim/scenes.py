@@ -18,43 +18,47 @@ class Scene:
     effect: str
     steps: tuple[str, ...]
     group: str = "oso"
+    payload: dict = dataclasses.field(default_factory=dict)
 
 
 # One scene per OSO tool, each naming the route it really posts to. The route names come from
 # OSScreenObserver/web_inspector/views.py, not from a guess.
 # Method and route come from OSScreenObserver/web_inspector/views.py, where the inspector declares
 # each one; a GET-only route returns 405 when posted to.
-OSO_TOOL_ROUTES: tuple[tuple[str, str, str, str], ...] = (
-    ("get_screenshot", "GET", "/api/screenshot", "a PNG of the display"),
-    ("snapshot", "POST", "/api/snapshot", "the element tree JSON"),
-    ("list_windows", "GET", "/api/windows", "a window list that includes xterm"),
-    ("observe_window", "GET", "/api/structure", "the structure of the focused window"),
-    ("get_window_structure", "GET", "/api/structure", "the same structure again"),
-    ("get_visible_areas", "GET", "/api/visible_areas", "the visible region of the display"),
-    ("find_element", "GET", "/api/find_element", "a role, name and bounds for the window"),
-    ("focus_element", "GET", "/api/bring_to_foreground", "xterm comes to the front"),
-    ("invoke_element", "POST", "/api/action", "the menu item takes effect"),
-    ("click_element", "POST", "/api/action", "a click lands inside the window"),
-    ("hover_element", "POST", "/api/hover", "the pointer rests on the window"),
-    ("right_click_element", "POST", "/api/action", "a right click lands"),
-    ("double_click_element", "POST", "/api/action", "a double click lands"),
-    ("drag", "POST", "/api/drag", "the drag changes a window position"),
-    ("scroll", "POST", "/api/action", "the scroll reaches the window"),
-    ("type_text", "POST", "/api/type_and_observe", "typed characters reach the buffer"),
-    ("press_key", "POST", "/api/key_and_observe", "the key reaches the buffer"),
-    ("wait_for", "POST", "/api/wait_for", "the wait resolves to the window state"),
+# Route and argument shape come from OSScreenObserver/web_inspector/views.py. Each entry is
+# (tool, method, route, payload) where payload is what that route actually reads.
+OSO_TOOL_ROUTES: tuple[tuple[str, str, str, dict], ...] = (
+    ("get_screenshot", "GET", "/api/screenshot", {}),
+    ("snapshot", "POST", "/api/snapshot", {}),
+    ("list_windows", "GET", "/api/windows", {}),
+    ("observe_window", "GET", "/api/structure", {}),
+    ("get_window_structure", "GET", "/api/structure", {}),
+    ("get_visible_areas", "GET", "/api/visible_areas?window_index=0", {}),
+    ("find_element", "GET", "/api/find_element?selector=role:terminal", {}),
+    ("focus_element", "POST", "/api/element/focus", {"window_index": 0}),
+    ("invoke_element", "POST", "/api/element/invoke", {"window_index": 0}),
+    ("click_element", "POST", "/api/element/click", {"window_index": 0}),
+    ("hover_element", "POST", "/api/hover", {"x": 10, "y": 10}),
+    ("right_click_element", "POST", "/api/element/right_click", {"window_index": 0}),
+    ("double_click_element", "POST", "/api/element/double_click", {"window_index": 0}),
+    ("drag", "POST", "/api/drag", {"from": {"x": 20, "y": 20}, "to": {"x": 120, "y": 120}}),
+    ("scroll", "POST", "/api/action", {"action": "scroll", "value": "-3"}),
+    ("type_text", "POST", "/api/type_and_observe", {"text": "echo sim"}),
+    ("press_key", "POST", "/api/key_and_observe", {"keys": "Return"}),
+    ("wait_for", "POST", "/api/wait_for", {"timeout_ms": 200}),
 )
 
 
 def _build() -> tuple[Scene, ...]:
     scenes: list[Scene] = []
-    for tool, verb, route, proof in OSO_TOOL_ROUTES:
+    for tool, verb, route, payload in OSO_TOOL_ROUTES:
         scenes.append(Scene(
             id=f"oso.{tool}",
             repo="OSScreenObserver",
             feature=f"{tool} reaches the real screen reader",
             reach=f"{verb} {route}",
-            effect=proof,
+            payload=payload,
+            effect=f"{tool} changes the real window or buffer",
             steps=("start xterm with a known title on this display",
                    f"POST /api/{route} and read the reply",
                    "check the proof in the reply or in the program itself"),

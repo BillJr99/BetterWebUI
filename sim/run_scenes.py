@@ -173,8 +173,11 @@ def main() -> int:
                         element = None
                 # GET routes take no body; the action console takes an empty argument set.
                 # POST routes that act on an element need the element key; the others take empty.
-                element_routes = ("/api/action", "/api/hover", "/api/drag", "/api/wait_for")
-                payload = {"element": element} if (route in element_routes and element) else {}
+                # The scene carries the exact arguments its route reads; GET routes take them as
+                # a query string, which `reach` already holds.
+                payload = dict(scene.payload)
+                if element and route.startswith("/api/element/") and "window_index" not in payload:
+                    payload.setdefault("element", element)
                 data = None if verb == "GET" else json.dumps(payload).encode()
                 request = urllib.request.Request(
                     f"http://127.0.0.1:{oso_port}{route}", data=data, method=verb,
