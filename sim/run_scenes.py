@@ -141,6 +141,26 @@ def main() -> int:
                     if "=" in line and line.startswith(("DBUS_SESSION", "export")):
                         key, value = line.replace("export ", "").split("=", 1)
                         bus_env[key.strip()] = value.strip().strip('"')
+            if scene.repo == "AutoGUI":
+                # AG scenes boot the real AutoGUI API and call its own routes.
+                ag_port = str(8765)
+                ag_env = {**bus_env, "DISPLAY": display, "PATH": "/usr/bin:/bin",
+                          "AUTOGUI_API_HOST": "127.0.0.1", "AUTOGUI_API_PORT": ag_port}
+                subprocess.Popen([sys.executable, "api.py"], cwd=str(ROOT / "AutoGUI"),
+                                 env=ag_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                for _warm in range(120):
+                    try:
+                        urllib.request.urlopen(
+                            f"http://127.0.0.1:{ag_port}/api/healthz", timeout=5).read()
+                        break
+                    except Exception:
+                        time.sleep(0.5)
+                route = scene.reach.split(" ", 1)[1]
+                reply = urllib.request.urlopen(f"http://127.0.0.1:{ag_port}{route}", timeout=10)
+                answer = json.loads(reply.read().decode())
+                seen = bool(answer) and (answer.get("ok") is True or "tools" in answer)
+                results[scene.id] = {"effect_seen": seen, "steps": list(scene.steps)}
+                continue
             oso_port = str(8800 + len(results))
             oso = None
             try:
