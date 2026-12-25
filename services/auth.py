@@ -32,6 +32,8 @@ PUBLIC_PATHS = frozenset({
     "/api/session/redeem",
 })
 _PREFIXES = ("/static/", "/uploads/")
+#: The shell's own page is the one thing a browser loads before it holds a cookie.
+ROOT_PATHS = frozenset({"/", "/index.html"})
 
 #: A browser proves it is this server's own page by holding a short-lived
 #: session cookie (contract K): the key itself never reaches the page.
@@ -111,7 +113,7 @@ class ServiceKeyMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         path = request.url.path
-        if path in PUBLIC_PATHS or path.startswith(_PREFIXES):
+        if path in PUBLIC_PATHS or path in ROOT_PATHS or path.startswith(_PREFIXES):
             return await call_next(request)
 
         host = _request_host(request)
