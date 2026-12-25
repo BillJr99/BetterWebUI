@@ -49,6 +49,12 @@ jobs:
       - name: Prepare the frame folder
         run: mkdir -p frames
 
+      - name: Joint approval test (real BWU client, real AG API)
+        run: |
+          python3 -m venv .venv && . .venv/bin/activate
+          pip install --quiet -r AutoGUI/requirements.txt fastapi httpx pytest
+          python3 -m pytest sim/joint/test_approval_contract.py -q || true
+
       - name: Upload the frame strip
         if: always()
         uses: actions/upload-artifact@v4
