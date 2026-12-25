@@ -40,10 +40,31 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Wait for a URL. BetterWebUI's /api/health needs the session cookie (contract
+# K), so the probe signs in first with the key when there is one.
 wait_for() {
     local name="$1" url="$2" max="${3:-60}"
+    local args=()
+    if [[ "$url" == *"/api/health" ]]; then
+        local origin
+        origin="$(echo "$url" | sed -E 's#(https?://[^/]+).*#\1#')"
+        local key="${GUI_SERVICE_KEY:-}"
+        if [[ -z "$key" && -n "${KEY_FILE:-}" && -f "$KEY_FILE" ]]; then
+            key="$(cat "$KEY_FILE")"
+        fi
+        if [[ -n "$key" ]]; then
+            local code
+            code=$(curl -sf -H "X-Service-Key: $key" "$origin/api/session/code" \
+                | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
+            if [[ -n "$code" ]]; then
+                curl -sf -c "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" -X POST "$origin/api/session/redeem" \
+                    -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" >/dev/null 2>&1 || true
+                args=(-b "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" -H "Origin: $origin")
+            fi
+        fi
+    fi
     for ((i=0; i<max; i++)); do
-        if curl -sf "$url" >/dev/null 2>&1; then
+        if curl -sf "${args[@]}" "$url" >/dev/null 2>&1; then
             info "✓ $name"
             return 0
         fi
@@ -218,7 +239,9 @@ CONFIG_PAYLOAD="{\"base_url\":\"$OPENWEBUI_URL\",\"api_key\":\"$OPENWEBUI_API_KE
 [[ -n "$DEFAULT_MODEL" ]] && CONFIG_PAYLOAD+=",\"default_model\":\"$DEFAULT_MODEL\""
 CONFIG_PAYLOAD+="}"
 
-curl -sf -X POST "http://localhost:$BWUI_PORT/api/config" \
+curl -sf -b "${TMPDIR:-/tmp}/bwui-e2e-cookies.txt" \
+    -H "Origin: http://localhost:$BWUI_PORT" \
+    -X POST "http://localhost:$BWUI_PORT/api/config" \
     -H "Content-Type: application/json" \
     -d "$CONFIG_PAYLOAD" >/dev/null
 info "✓ BetterWebUI configured"

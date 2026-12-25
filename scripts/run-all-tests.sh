@@ -110,10 +110,26 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Wait for a URL. BetterWebUI's /api/health needs the session cookie (contract
+# K), so when a service key is in play the probe signs in first and sends the
+# cookie and the server's own Origin.
 wait_for() {
     local name="$1" url="$2" max="${3:-60}"
+    local args=()
+    if [[ "$url" == *"/api/health" && -n "${GUI_SERVICE_KEY:-}" ]]; then
+        local origin
+        origin="$(echo "$url" | sed -E 's#(https?://[^/]+).*#\1#')"
+        local code
+        code=$(curl -sf -H "X-Service-Key: $GUI_SERVICE_KEY" "$origin/api/session/code" \
+            | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
+        if [[ -n "$code" ]]; then
+            curl -sf -c "${TMPDIR:-/tmp}/bwui-wait-cookies.txt" -X POST "$origin/api/session/redeem" \
+                -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" >/dev/null 2>&1 || true
+            args=(-b "${TMPDIR:-/tmp}/bwui-wait-cookies.txt" -H "Origin: $origin")
+        fi
+    fi
     for ((i=0; i<max; i++)); do
-        if curl -sf "$url" >/dev/null 2>&1; then
+        if curl -sf "${args[@]}" "$url" >/dev/null 2>&1; then
             info "✓ $name"
             return 0
         fi
