@@ -394,6 +394,14 @@ jobs:
             fi
           done
 
+      # The compose file bind-mounts this file into the BetterWebUI container, so
+      # it must exist before `up` or Docker creates a directory in its place.
+      - name: Create the service key the stack shares (contract K)
+        run: |
+          python scripts/generate_service_key.py --path local-keys/service.key
+          echo "GUI_SERVICE_KEY=$(cat local-keys/service.key)" >> "$GITHUB_ENV"
+          echo "GUI_SERVICE_KEY_FILE=$PWD/local-keys/service.key" >> "$GITHUB_ENV"
+
       - name: Start the docker e2e stack (Ollama + OpenWebUI)
         env:
           OLLAMA_MODEL: tinyllama:1.1b
@@ -462,12 +470,6 @@ jobs:
                | python3 -c "import sys,json; print(json.load(sys.stdin).get('api_key',''))" 2>/dev/null || echo "")
           [ -z "$KEY" ] && KEY="$TOKEN"
           echo "key=$KEY" >> $GITHUB_OUTPUT
-
-      - name: Create the service key the stack shares (contract K)
-        run: |
-          python scripts/generate_service_key.py --path local-keys/service.key
-          echo "GUI_SERVICE_KEY=$(cat local-keys/service.key)" >> "$GITHUB_ENV"
-          echo "GUI_SERVICE_KEY_FILE=$PWD/local-keys/service.key" >> "$GITHUB_ENV"
 
       - name: Run unified test runner
         env:
