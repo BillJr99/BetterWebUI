@@ -1221,3 +1221,60 @@ class TestChatSSEErrors:
         # …and they didn't disturb the normal event flow.
         events = self._parse_sse(r.text)
         assert any(name == "done" for name, _ in events)
+
+
+class TestLivePanelRoutes:
+    """The panel proxy reports AutoGUI's answer, including a refusal (contract V)."""
+
+    @pytest.fixture()
+    def live_app(self):
+        """The real app: live_view's router hangs off ALL_ROUTERS."""
+        from fastapi.testclient import TestClient
+
+        from app import app as full_app
+
+        c = TestClient(full_app, raise_server_exceptions=True)
+        # Sign in the way a browser does: mint with the key, then keep only the
+        # cookie, which is what a tab holds.
+        c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
+        code = c.post("/api/session/code").json()["code"]
+        c.post("/api/session/redeem", json={"code": code})
+        c.headers.pop("X-Service-Key", None)
+        c.headers["Origin"] = "http://testserver"
+        return c
+
+    def _patch_autogui(self, result):
+        client = AsyncMock()
+        for name in ("pause_task", "resume_task", "stop_task", "redirect_task", "approve_step"):
+            getattr(client, name).return_value = result
+        return patch("services.live_view.get_autogui_client", return_value=client)
+
+    def test_a_success_without_an_ok_key_is_accepted(self, live_app):
+        """AutoGUI's pause answer does not repeat `ok`, so its absence is success."""
+        from services import session
+
+        with self._patch_autogui({"status_code": 200, "result": {"task_id": "gui-1", "status": "paused"}}):
+            r = live_app.post("/api/services/autogui/task/gui-1/pause", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        assert r.json()["ok"] is True
+        assert session.live_tasks.get("gui-1")["status"] == "paused"
+
+    def test_a_refusal_keeps_the_old_state(self, live_app):
+        from services import session
+
+        result = {"status_code": 200, "result": {"ok": False, "error": {"code": "refused", "message": "not now"}}}
+        session.live_tasks.set("gui-2", status="running", paused=False)
+        with self._patch_autogui(result):
+            r = live_app.post("/api/services/autogui/task/gui-2/pause", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200
+        assert r.json()["ok"] is False
+        assert r.json()["error"] == "not now"
+        # The panel must not claim a pause that did not happen.
+        assert session.live_tasks.get("gui-2")["status"] == "running"
+
+    def test_a_non_2xx_without_a_body_is_still_a_refusal(self, live_app):
+        with self._patch_autogui({"status_code": 500, "result": {}}):
+            r = live_app.post("/api/services/autogui/task/gui-3/stop", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200
+        assert r.json()["ok"] is False
+        assert "500" in r.json()["error"]

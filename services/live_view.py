@@ -81,15 +81,21 @@ async def _proxy(name: str, **kwargs: object) -> object:
 def refused(result: object) -> Optional[str]:
     """The reason AutoGUI refused, or None when it agreed.
 
-    AutoGUI's envelope is ``{"ok": false, "error": {"code", "message"}}``
-    (api.py), so the message is read out of that nested object. The same shape
-    under ``result`` counts too, because BetterWebUI wraps what the sibling
-    returned. Nothing else is read as a refusal.
+    ``_control`` returns ``{"status_code", "result"}``, where ``result`` is
+    AutoGUI's own envelope (``{"ok": false, "error": {"code", "message"}}`` on a
+    refusal). Only an explicit failure counts: a 2xx whose body has no ``ok`` at
+    all is a success, because AutoGUI's own pause/resume/stop answers do not
+    repeat the key.
     """
     if not isinstance(result, dict):
         return None
-    for candidate in (result, result.get("result")):
-        if not isinstance(candidate, dict) or candidate.get("ok") is not False:
+    status = result.get("status_code")
+    inner = result.get("result")
+    candidates = [inner] if isinstance(inner, dict) else []
+    if isinstance(result.get("error"), (dict, str)):
+        candidates.append(result)
+    for candidate in candidates:
+        if candidate.get("ok") is not False:
             continue
         error = candidate.get("error")
         if isinstance(error, dict):
@@ -101,6 +107,10 @@ def refused(result: object) -> Optional[str]:
         detail = candidate.get("detail")
         if detail:
             return str(detail)
+    if isinstance(status, int) and status >= 400:
+        # A non-2xx with no usable body still is not a success; say so rather
+        # than showing the control as accepted.
+        return f"AutoGUI answered {status}."
     return None
 
 

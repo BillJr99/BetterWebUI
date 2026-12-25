@@ -495,6 +495,10 @@ jobs:
           BWUI_MOCK_CHAT: "1"
           # Docker BetterWebUI is on port 8080; skip local service startup.
           BWUI_PORT: "8080"
+          # The live-pane spec runs its own AutoGUI on the host, so the container
+          # must reach that one rather than the autogui container, which has no
+          # task controls yet.
+          BWUI_AUTOGUI_BASE_URL: http://host.docker.internal:8002
         run: |
           # Pre-seed deploy/.env so --no-wizard works.
           {

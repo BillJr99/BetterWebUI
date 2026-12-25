@@ -67,7 +67,11 @@ services:
       # local-only endpoints such as /api/chat.
       BETTERWEBUI_ALLOW_DOCKER: "true"
       CLK_BASE_URL: http://clk:8001
-      AUTOGUI_BASE_URL: http://autogui:8002
+      # The live-pane spec stands up its own AutoGUI on the host (port 8002)
+      # and drives it through BetterWebUI, so the container must reach the
+      # host rather than the autogui container, which has none of the task
+      # controls yet.
+      AUTOGUI_BASE_URL: ${BWUI_AUTOGUI_BASE_URL:-http://autogui:8002}
       OSSO_BASE_URL: http://osso:5001
       # Trim system prompt and cap output so the test suite finishes fast
       # on a CPU-only CI runner. Has no effect outside test runs.

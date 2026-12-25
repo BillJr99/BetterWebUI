@@ -95,4 +95,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 8002), Handler).serve_forever()
+    # All interfaces: in the docker stack BetterWebUI reaches this mock on
+    # host.docker.internal:8002, not on the host's loopback.
+    ThreadingHTTPServer(("0.0.0.0", 8002), Handler).serve_forever()

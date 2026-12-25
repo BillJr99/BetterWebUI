@@ -20,6 +20,24 @@ async function startMockAutoGUI(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 800));
 }
 
+/**
+ * Can this run actually exercise the pane?
+ *
+ * The pane is only reachable end to end when something answers AutoGUI's task
+ * and control endpoints on the address BetterWebUI proxies to. In the docker
+ * stack that is `BWUI_AUTOGUI_BASE_URL`, and the mock stands on the host; a
+ * plain local run points at localhost. When nothing answers there the spec says
+ * so instead of failing on an unreachable service.
+ */
+async function autoGuiControlsReachable(request: APIRequestContext): Promise<boolean> {
+  const base = process.env.BWUI_AUTOGUI_BASE_URL ?? 'http://localhost:8002';
+  const probe = await request.post(`${base}/api/task/probe/pause`).catch(() => null);
+  if (probe && probe.status() !== 404) return true;
+  // The mock also exposes its counters, which is enough to know it is up.
+  const calls = await request.get(`${base}/api/calls`).catch(() => null);
+  return Boolean(calls && calls.ok());
+}
+
 test.beforeAll(async () => {
   await startMockAutoGUI();
 });
@@ -30,6 +48,11 @@ test.afterAll(() => {
 });
 
 test.beforeEach(async ({ request }) => {
+  // Skip with the reason rather than failing on a service that is not there.
+  test.skip(
+    !(await autoGuiControlsReachable(request)),
+    'no AutoGUI task/control endpoint is reachable from this run (see the gate above)',
+  );
   await request.post('/api/services/autogui/enable').catch(() => {});
 });
 

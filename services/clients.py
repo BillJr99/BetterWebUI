@@ -157,28 +157,41 @@ class AutoGUIClient(ServiceClient):
 
     # Live-view controls (contract V). The browser calls BetterWebUI; these are
     # the server side of that proxy.
-    async def pause_task(self, task_id: str) -> dict:
+    async def _control(self, path: str, **body: object) -> dict:
+        """POST one control call and keep the answer's status.
+
+        AutoGUI answers its own envelope on a refusal but its pause, resume and
+        stop success bodies do not repeat an ``ok`` key at all, so only an
+        explicit ``ok: false`` or a non-2xx may be read as a refusal.
+        """
         async with self._client() as c:
-            return (await c.post(f"/api/task/{task_id}/pause")).json()
+            r = await c.post(path, json=body or None)
+        try:
+            payload = r.json()
+        except ValueError:
+            payload = {"error": r.text[:300]}
+        if not isinstance(payload, dict):
+            payload = {"result": payload}
+        return {"status_code": r.status_code, "result": payload}
+
+    async def pause_task(self, task_id: str) -> dict:
+        return await self._control(f"/api/task/{task_id}/pause")
 
     async def resume_task(self, task_id: str) -> dict:
-        async with self._client() as c:
-            return (await c.post(f"/api/task/{task_id}/resume")).json()
+        return await self._control(f"/api/task/{task_id}/resume")
 
     async def stop_task(self, task_id: str) -> dict:
-        async with self._client() as c:
-            return (await c.post(f"/api/task/{task_id}/stop")).json()
+        return await self._control(f"/api/task/{task_id}/stop")
 
     async def redirect_task(self, task_id: str, text: str) -> dict:
-        async with self._client() as c:
-            return (await c.post(f"/api/task/{task_id}/redirect", json={"text": text})).json()
+        return await self._control(f"/api/task/{task_id}/redirect", text=text)
 
     async def approve_step(self, task_id: str, approval_id: str, approved: bool) -> dict:
-        async with self._client() as c:
-            return (await c.post(
-                f"/api/task/{task_id}/approve",
-                json={"approval_id": approval_id, "approved": approved},
-            )).json()
+        return await self._control(
+            f"/api/task/{task_id}/approve",
+            approval_id=approval_id,
+            approved=approved,
+        )
 
     async def screen_shot(self, window_index: int | None = None) -> dict:
         """The current picture from OSScreenObserver, for the live panel."""
