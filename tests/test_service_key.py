@@ -431,9 +431,9 @@ class TestSessionCookie:
         from services import auth
 
         code = app.new_session_code()  # type: ignore[attr-defined]
-        # Expire this one code without minting another: minting prunes the whole
-        # store, so it would hide the case the test is about.
-        monkeypatch.setitem(auth._pending_codes, code, 0.0)
+        # Age the code through the module's own clock, so this test does not
+        # depend on how many codes earlier tests left in the shared store.
+        monkeypatch.setitem(auth._pending_codes, code, auth.time.monotonic() - auth._code_ttl - 1)
         c = TestClient(app)
         assert c.post("/api/session/redeem", json={"code": code}).json()["ok"] is False
         assert code not in auth._pending_codes
