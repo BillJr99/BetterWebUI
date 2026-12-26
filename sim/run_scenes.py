@@ -153,10 +153,9 @@ def main() -> int:
                         urllib.request.urlopen(f"http://127.0.0.1:{bwu_port}/api/health", timeout=5).read()
                         break
                     except urllib.error.HTTPError as error:
-                        # The server answered, so it is up; a 401 belongs to the scene's own route.
-                        if error.code < 500:
-                            break
-                        time.sleep(0.5)
+                        # Any HTTP status means the server is up; a 401 belongs to the route itself.
+                        print("health probe replied", error.code, flush=True)
+                        break
                     except Exception:
                         time.sleep(0.5)
                 else:
@@ -168,6 +167,9 @@ def main() -> int:
                     answer = {"ok": reply.status < 400, "status": reply.status}
                 except urllib.error.HTTPError as error:
                     answer = {"ok": error.code < 500, "status": error.code}
+                except urllib.error.HTTPError as error:
+                    print("no effect:", scene.id, route, "HTTP", error.code, flush=True)
+                    answer = {"ok": False, "status": error.code}
                 except (urllib.error.URLError, ConnectionError, OSError) as error:
                     print("no effect:", scene.id, route, type(error).__name__, flush=True)
                     answer = {"ok": False, "error": type(error).__name__}
