@@ -152,6 +152,11 @@ def main() -> int:
                     try:
                         urllib.request.urlopen(f"http://127.0.0.1:{bwu_port}/api/health", timeout=5).read()
                         break
+                    except urllib.error.HTTPError as error:
+                        # The server answered, so it is up; a 401 belongs to the scene's own route.
+                        if error.code < 500:
+                            break
+                        time.sleep(0.5)
                     except Exception:
                         time.sleep(0.5)
                 else:
