@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1278,3 +1279,63 @@ class TestLivePanelRoutes:
         assert r.status_code == 200
         assert r.json()["ok"] is False
         assert "500" in r.json()["error"]
+
+
+    def test_the_live_picture_reads_osso_s_own_field_name(self, live_app):
+        """The picture must render from the answer OSSO really sends.
+
+        OSO's `GET /api/screenshot` (web_inspector/views.py api_screenshot) answers
+        `{"window", "format", "encoding", "data"}`, copied here field by field. The
+        panel read only `image_b64`/`data_b64`, so a real screenshot came back as
+        "no image" and the pane showed nothing.
+        """
+        from services import session, live_view
+
+        # The route serves one picture per task per second; clear its per-task
+        # memory so this test is not skipped by an earlier one.
+        live_view._picture_at.clear()
+        osso_answer = {
+            "window": "Mock Window",
+            "format": "png",
+            "encoding": "base64",
+            "data": "aGVsbG8=",
+        }
+        # Mock the OSSO client, which is where the field name is read; mocking
+        # AutoGUI's screen_shot would skip the code under test.
+        from services.clients import AutoGUIClient
+        from services.registry import ServiceEndpoint
+
+        osso = MagicMock()
+        osso.screenshot = AsyncMock(return_value=osso_answer)
+        # A real AutoGUI client, so its screen_shot (the code under test) runs; only
+        # its OSSO sibling is replaced.
+        autogui = AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))
+        with patch("services.clients.get_osso_client", return_value=osso):
+            session.live_tasks.set("gui-pic", status="running")
+            r = live_app.get("/api/services/autogui/task/gui-pic/live/picture",
+                             headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body.get("ok") is True, f"body={body!r} text={r.text!r}"
+        assert body["image_b64"] == "aGVsbG8="
+        assert body.get("format") == "png"
+
+    def test_the_live_picture_reports_osso_s_own_error_text(self, live_app):
+        """When OSO answers with its own error, that text reaches the operator."""
+        from services import live_view, session
+
+        live_view._picture_at.clear()
+        from services.clients import AutoGUIClient
+        from services.registry import ServiceEndpoint
+
+        osso = MagicMock()
+        osso.screenshot = AsyncMock(return_value={"error": "Screenshot capture failed"})
+        autogui = AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))
+        with patch("services.clients.get_osso_client", return_value=osso):
+            session.live_tasks.set("gui-pic-err", status="running")
+            r = live_app.get("/api/services/autogui/task/gui-pic-err/live/picture",
+                             headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body.get("ok") is False, body
+        assert "Screenshot capture failed" in body["error"]

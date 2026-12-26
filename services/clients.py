@@ -203,13 +203,23 @@ class AutoGUIClient(ServiceClient):
         )
 
     async def screen_shot(self, window_index: int | None = None) -> dict:
-        """The current picture from OSScreenObserver, for the live panel."""
+        """The current picture from OSScreenObserver, for the live panel.
+
+        OSSO's ``GET /api/screenshot`` sends the bytes in ``data``; the older
+        ``image_b64`` and ``data_b64`` names are read too, so either answer works.
+        When OSO answers with its own ``error``, that text reaches the operator
+        rather than a generic message.
+        """
         try:
             shot = await get_osso_client().screenshot(window_index=window_index)
         except Exception as exc:
             return {"ok": False, "error": f"OSScreenObserver is not reachable. ({exc})"}
-        for field in ("image_b64", "data_b64"):
-            if isinstance(shot, dict) and shot.get(field):
+        if not isinstance(shot, dict):
+            return {"ok": False, "error": "OSScreenObserver returned no image."}
+        if shot.get("error"):
+            return {"ok": False, "error": str(shot["error"])}
+        for field in ("data", "image_b64", "data_b64"):
+            if shot.get(field):
                 return {"ok": True, "image_b64": shot[field], "format": shot.get("format", "png")}
         return {"ok": False, "error": "OSScreenObserver returned no image."}
 
