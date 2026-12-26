@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -1289,7 +1288,7 @@ class TestLivePanelRoutes:
         panel read only `image_b64`/`data_b64`, so a real screenshot came back as
         "no image" and the pane showed nothing.
         """
-        from services import session, live_view
+        from services import live_view, session
 
         # The route serves one picture per task per second; clear its per-task
         # memory so this test is not skipped by an earlier one.
@@ -1307,10 +1306,11 @@ class TestLivePanelRoutes:
 
         osso = MagicMock()
         osso.screenshot = AsyncMock(return_value=osso_answer)
-        # A real AutoGUI client, so its screen_shot (the code under test) runs; only
-        # its OSSO sibling is replaced.
-        autogui = AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))
-        with patch("services.clients.get_osso_client", return_value=osso):
+        # The route builds its own AutoGUI client, so its screen_shot (the code
+        # under test) runs; only the OSSO sibling it calls is replaced.
+        with patch("services.clients.get_osso_client", return_value=osso), \
+             patch("services.live_view.get_autogui_client",
+                   return_value=AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))):
             session.live_tasks.set("gui-pic", status="running")
             r = live_app.get("/api/services/autogui/task/gui-pic/live/picture",
                              headers={"Origin": "http://testserver"})
@@ -1330,8 +1330,9 @@ class TestLivePanelRoutes:
 
         osso = MagicMock()
         osso.screenshot = AsyncMock(return_value={"error": "Screenshot capture failed"})
-        autogui = AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))
-        with patch("services.clients.get_osso_client", return_value=osso):
+        with patch("services.clients.get_osso_client", return_value=osso), \
+             patch("services.live_view.get_autogui_client",
+                   return_value=AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))):
             session.live_tasks.set("gui-pic-err", status="running")
             r = live_app.get("/api/services/autogui/task/gui-pic-err/live/picture",
                              headers={"Origin": "http://testserver"})
