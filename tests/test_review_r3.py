@@ -129,17 +129,31 @@ def test_autogui_and_osso_get_the_service_key(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def test_a_name_that_resolves_to_loopback_is_still_refused(service_key_env, monkeypatch):
+    """DNS rebinding: patch getaddrinfo to answer 127.0.0.1 and the gate must still say no.
+
+    The check is on the NAME. If host_allowed ever resolves again, this fails.
+    """
+    import socket
+
+    import services.service_key as sk
+
+    def loopback(name, *args, **kwargs):
+        return [(socket.AF_INET, 1, 6, "", ("127.0.0.1", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", loopback)
+    assert sk.host_allowed("attacker.example") is False, "a resolving name must not be allowed"
+
+
 def test_host_allowed_does_not_resolve_names(service_key_env, monkeypatch):
     """A name is allowed by list only; resolving it is DNS rebinding."""
     import services.service_key as sk
 
-    # A record an attacker controls answering 127.0.0.1 must not pass.
-    assert sk.host_allowed("attacker.example") is False
-    assert sk.host_allowed("example.com") is False
-    assert sk.host_allowed("") is False
     # The lists that do work:
     assert sk.host_allowed("localhost") is True
     assert sk.host_allowed("foo.localhost") is True
+    assert sk.host_allowed("127.0.0.1") is True
+    assert sk.host_allowed("") is False
     monkeypatch.setenv("BETTERWEBUI_ALLOWED_HOSTS", "docker.internal")
     assert sk.host_allowed("docker.internal") is True
     assert sk.host_allowed("other.internal") is False
