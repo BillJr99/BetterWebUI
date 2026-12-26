@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -289,3 +290,58 @@ class TestNewSessionUrl:
 
         out = capsys.readouterr().out
         assert out.strip().endswith("/#code=the-code")
+
+
+class TestTheSharedGenerator:
+    """The generator is OSO's, byte for byte. A key it writes must satisfy our gate."""
+
+    def test_its_key_is_accepted_and_a_wrong_one_is_refused(self, tmp_path, monkeypatch):
+        import subprocess
+        import sys
+
+        root = tmp_path / "repo"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / ".gitignore").write_text("/local-keys/\n")
+        script = PROJECT_ROOT / "scripts" / "generate_service_key.py"
+
+        r = subprocess.run([sys.executable, str(script), "--root", str(root)],
+                           capture_output=True, text=True, cwd=str(root))
+        assert r.returncode == 0, r.stderr
+
+        key_file = root / "local-keys" / "service.key"
+        made = key_file.read_text().strip()
+        monkeypatch.setenv("GUI_SERVICE_KEY_FILE", str(key_file))
+        monkeypatch.delenv("GUI_SERVICE_KEY", raising=False)
+
+        import services.service_key as sk
+
+        sk.reset_cache()
+        try:
+            assert sk.load_service_key() == made
+        finally:
+            sk.reset_cache()
+        assert sk.is_valid_key(made, made) is True
+        assert sk.is_valid_key("wrong-key", made) is False
+        # The gate itself answers for that key: right one through, wrong one refused.
+        from app import app as full_app
+
+        c = TestClient(full_app)
+        assert c.get("/api/healthz", headers={sk.KEY_HEADER: made}).json()["auth"] == "ok"
+        assert c.get("/api/healthz", headers={sk.KEY_HEADER: "wrong"}).json() == {
+            "ok": True, "auth": "required"}
+
+    def test_the_file_is_owner_only(self, tmp_path):
+        import stat
+        import subprocess
+        import sys
+
+        root = tmp_path / "repo2"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / ".gitignore").write_text("/local-keys/\n")
+        script = PROJECT_ROOT / "scripts" / "generate_service_key.py"
+        subprocess.run([sys.executable, str(script), "--root", str(root)], check=True,
+                       capture_output=True, text=True)
+        target = root / "local-keys" / "service.key"
+        assert stat.S_IMODE(target.stat().st_mode) & 0o077 == 0
