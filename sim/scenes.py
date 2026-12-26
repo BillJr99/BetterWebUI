@@ -36,7 +36,7 @@ OSO_TOOL_ROUTES: tuple[tuple[str, str, str, dict], ...] = (
     ("list_windows", "GET", "/api/windows", {}),
     ("observe_window", "GET", "/api/structure", {}),
     ("get_window_structure", "GET", "/api/structure", {}),
-    ("get_visible_areas", "GET", "/api/visible_areas", {"window_index": 0}),
+    ("get_visible_areas", "GET", "/api/visible_areas?window_index=0", {}),
     ("find_element", "GET", "/api/find_element?selector=role:terminal", {}),
     ("focus_element", "POST", "/api/element/focus", {"window_index": 0}),
     ("invoke_element", "POST", "/api/element/invoke", {"window_index": 0}),
@@ -90,6 +90,17 @@ def _build() -> tuple[Scene, ...]:
         "snapshot_get": {"snapshot_id": "1"},
         "trace_start": {},
         "trace_status": {},
+        "press_key": {"keys": "Return"},
+        "type_text": {"text": "echo sim"},
+        "drag": {"from": {"x": 20, "y": 20}, "to": {"x": 120, "y": 120}},
+        "element_click": {"window_index": 0},
+        "element_double_click": {"window_index": 0},
+        "element_invoke": {"window_index": 0},
+        "element_hover": {"x": 20, "y": 20},
+        "select_option": {"option_name": "1"},
+        "snapshot_diff": {"a": "1", "b": "2"},
+        "snapshot_get": {"snapshot_id": "1"},
+        "trace_step": {"n": 1},
     }
     for line in inventory.splitlines():
         cells = [c.strip() for c in line.strip("|").split("|")]

@@ -25,3 +25,29 @@ fixed. The three OSO scenes and the rest of the catalogue come next, then their 
 | S-15 | harness | the 83-scene run needed three extra fixes before it reported: no httpx for BetterWebUI's import (app.py:38), no per-scene window manager, and a program that never answered used to abort the whole run | requirements now include httpx, xfonts-base, x11-apps, dbus-x11; run 51856492934 reports 83 scenes and 66 passes | rough | runs 51847570869 (timed out), 51856492934 |
 | S-16 | harness | adding the AutoGUI tool rows needed the registry, which builds from AG's whole config stack | the scene list records the rows and the run asks the real `/api/tools`; run 51860208232 reports 102 scenes and 85 passes with every AG row present | rough | run 51860208232 |
 After S-02: Linux run 51746744359 is green, 3 of 3 scenes passed with their effects read from the target program.
+
+## All non-passing scenes, with fault class
+
+Run 51860208232: 102 scenes, 85 passed, 17 did not. `fault` names whose it is; `out` quotes the reply.
+
+| id | output line (what the run printed) | fault |
+|---|---|---|
+| oso.press_key | POST /api/tool/press_key -> keys is required | harness |
+| oso.type_text | POST /api/tool/type_text -> text is required | harness |
+| oso.get_visible_areas | GET /api/visible_areas -> window_index is required | harness |
+| oso.drag | POST /api/tool/drag -> from is required | harness |
+| oso.element_click | POST /api/tool/element_click -> window_index is required | harness |
+| oso.element_double_click | window_index is required | harness |
+| oso.element_hover | x/y are required | harness |
+| oso.element_invoke | window_index is required | harness |
+| oso.select_option | option_name is required | harness |
+| oso.snapshot_diff | a and b are required | harness |
+| oso.snapshot_get | snapshot_id is required | harness |
+| oso.trace_step | n must be an integer | harness |
+| oso.click_at | Internal Unsupported: click_at | OSO (S-11) |
+| oso.key | Internal Unsupported: key | OSO (S-11) |
+| oso.right_click_at | Internal Unsupported: right_click_at | OSO (S-11) |
+| oso.scroll | Internal Unsupported: scroll | OSO (S-11) |
+| oso.scroll_element | Internal Unsupported: scroll_element | OSO (S-11) |
+
+6 OSO faults and 11 harness faults.
