@@ -924,6 +924,8 @@ async def execute_tool(
         try:
             agui_client = get_autogui_client()
             result = await agui_client.start_task(task=task_desc, model=model or None, dry_run=dry_run)
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"AutoGUI is enabled but could not be reached. ({e})"}
         task_id = result.get("task_id") if isinstance(result, dict) else None
@@ -951,6 +953,8 @@ async def execute_tool(
             return {"error": "OSScreenObserver is disabled. Enable it in Settings > Services."}
         try:
             return await get_osso_client().windows()
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -966,6 +970,8 @@ async def execute_tool(
                 window_index=args.get("window_index"),
                 mode=args.get("mode", "accessibility"),
             )
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -978,6 +984,8 @@ async def execute_tool(
             return {"error": "OSScreenObserver is disabled. Enable it in Settings > Services."}
         try:
             return await get_osso_client().screenshot(window_index=args.get("window_index"))
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -1004,6 +1012,8 @@ async def execute_tool(
         await send_event("tool_running", {"tool": "screen_action", "command": summary})
         try:
             return await get_osso_client().action(args)
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 

@@ -128,10 +128,11 @@ When an enabled service is **not running or unreachable**, BetterWebUI returns
 a descriptive HTTP 503 response rather than crashing. The LLM receives the
 error message and relays it to the user.
 
-If AutoGUI rejects a task request or OSScreenObserver returns an HTTP
-error, the corresponding JSON route returns HTTP 502 with the upstream
-status code. BetterWebUI omits the upstream error body and no longer logs
-task text or response bodies when starting a task.
+The AutoGUI task and OSScreenObserver JSON routes preserve HTTP 400 for
+invalid input and return HTTP 502 for other upstream errors. They report
+the status code without forwarding the error body. Chat tools return the
+error to the conversation. Starting a task no longer logs the task text
+or response body. Live controls and event streams use separate handlers.
 
 ### Approval flow
 

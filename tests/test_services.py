@@ -721,7 +721,7 @@ class TestServicesRoutes:
 
     # -- OSSO routes --
 
-    @pytest.mark.parametrize("status", [401, 500])
+    @pytest.mark.parametrize("status", [400, 401, 500])
     @pytest.mark.parametrize("path", ["autogui/task", "osso/windows"])
     def test_gui_http_failure_is_sanitized(self, app_client, path, status, caplog):
         response = _mock_response({"error": "private upstream response"}, status)
@@ -736,11 +736,36 @@ class TestServicesRoutes:
                 result = app_client.post(url, json={"task": "private task text"})
             else:
                 result = app_client.get(url)
-        assert result.status_code == 502
+        assert result.status_code == (400 if status == 400 else 502)
         assert result.json() == {"detail": f"GUI service returned HTTP {status}"}
         response.json.assert_not_called()
         assert "private upstream response" not in caplog.text
         assert "private task text" not in caplog.text
+
+    @pytest.mark.parametrize("tool", [
+        "autogui_task", "screen_windows", "screen_description", "screen_screenshot", "screen_action",
+    ])
+    def test_gui_tool_returns_safe_error(self, tool):
+        from services.tools import execute_tool
+
+        ctx, _ = _async_client_ctx(_mock_response({"error": "private"}, 401))
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            call = {"tool": tool, "args": {"task": "test", "action": "move"}}
+            result = run(execute_tool(call, {}, AsyncMock(), mode="trusted"))
+        assert result == {"error": "GUI service returned HTTP 401"}
+
+    def test_non_json_gui_response(self, app_client):
+        response = _mock_response({})
+        response.json.side_effect = ValueError("private")
+        ctx, _ = _async_client_ctx(response)
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            result = app_client.get("/api/services/osso/windows")
+        assert result.status_code == 502
+        assert result.json() == {"detail": "Invalid GUI service response"}
 
     def test_osso_windows(self, app_client):
         windows_data = {"windows": [{"index": 0, "title": "Desktop"}]}

@@ -97,8 +97,15 @@ class CLKClient(ServiceClient):
 
 def _gui_json(response: httpx.Response) -> dict:
     if not 200 <= response.status_code < 300:
-        raise HTTPException(502, f"GUI service returned HTTP {response.status_code}")
-    return response.json()
+        status = 400 if response.status_code == 400 else 502
+        raise HTTPException(status, f"GUI service returned HTTP {response.status_code}")
+    try:
+        payload = response.json()
+    except ValueError:
+        raise HTTPException(502, "Invalid GUI service response") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(502, "Invalid GUI service response")
+    return payload
 
 
 class AutoGUIClient(ServiceClient):
