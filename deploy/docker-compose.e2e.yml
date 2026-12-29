@@ -128,6 +128,9 @@ services:
     environment:
       AUTOGUI_DRY_RUN: "true"
       AUTOGUI_API_PORT: "8002"
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
+    volumes:
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
 
   # ── OSScreenObserver (mock) ──────────────────────────────────────────────────
   osso:
@@ -139,6 +142,10 @@ services:
     command: ["python", "main.py", "--mock", "--mode", "inspect", "--host", "0.0.0.0"]
     ports:
       - "5001:5001"
+    environment:
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
+    volumes:
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/api/healthz').read()"]
       interval: 10s

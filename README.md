@@ -116,6 +116,10 @@ Set `GUI_SERVICE_KEY` (a value) or `GUI_SERVICE_KEY_FILE` (a path) to override t
 file. `start.sh`, `start-mac.sh` and `start.bat` create the file and pass
 `GUI_SERVICE_KEY_FILE` to every service they start.
 
+For end-to-end tests, set `GUI_SERVICE_KEY_FILE` to the absolute path of the
+test key file before starting Compose. The test stack mounts the same file
+read-only in BetterWebUI, AutoGUI and OSScreenObserver.
+
 ### Graceful degradation
 
 When an enabled service is **not running or unreachable**, BetterWebUI returns
