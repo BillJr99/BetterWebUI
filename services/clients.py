@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 
 import httpx
+from fastapi import HTTPException
 
 from .registry import ServiceEndpoint, get_services
 from .service_key import KEY_HEADER, ServiceKeyError, load_service_key
@@ -94,13 +95,19 @@ class CLKClient(ServiceClient):
             return r.json()
 
 
+def _gui_json(response: httpx.Response) -> dict:
+    if not 200 <= response.status_code < 300:
+        raise HTTPException(502, f"GUI service returned HTTP {response.status_code}")
+    return response.json()
+
+
 class AutoGUIClient(ServiceClient):
     SENDS_SERVICE_KEY = True
 
     async def list_tools(self) -> dict:
         async with self._client() as c:
             r = await c.get("/api/tools")
-            return r.json()
+            return _gui_json(r)
 
     async def start_task(self, task: str, model: str | None = None, allow: dict | None = None, dry_run: bool = False) -> dict:
         body: dict = {"task": task, "dry_run": dry_run}
@@ -108,16 +115,14 @@ class AutoGUIClient(ServiceClient):
             body["model"] = model
         if allow is not None:
             body["allow"] = allow
-        logger.info("AutoGUI POST /api/task body: %s", json.dumps(body))
         async with self._client() as c:
             r = await c.post("/api/task", json=body)
-            logger.info("AutoGUI POST /api/task response %d: %s", r.status_code, r.text[:500])
-            return r.json()
+            return _gui_json(r)
 
     async def get_task(self, task_id: str) -> dict:
         async with self._client() as c:
             r = await c.get(f"/api/task/{task_id}")
-            return r.json()
+            return _gui_json(r)
 
     async def stream_task(self, task_id: str) -> AsyncIterator[str]:
         async with self._stream_client(self._ep.timeout) as c:
@@ -162,7 +167,7 @@ class AutoGUIClient(ServiceClient):
     async def cancel_task(self, task_id: str) -> dict:
         async with self._client() as c:
             r = await c.post(f"/api/task/{task_id}/cancel")
-            return r.json()
+            return _gui_json(r)
 
     # Live-view controls (contract V). The browser calls BetterWebUI; these are
     # the server side of that proxy.
@@ -230,7 +235,7 @@ class OSSOClient(ServiceClient):
     async def windows(self) -> dict:
         async with self._client() as c:
             r = await c.get("/api/windows")
-            return r.json()
+            return _gui_json(r)
 
     async def description(self, window_index: int | None = None, mode: str = "accessibility") -> dict:
         params: dict[str, str | int] = {"mode": mode}
@@ -238,7 +243,7 @@ class OSSOClient(ServiceClient):
             params["window_index"] = window_index
         async with self._client() as c:
             r = await c.get("/api/description", params=params)
-            return r.json()
+            return _gui_json(r)
 
     async def structure(self, window_index: int | None = None) -> dict:
         params = {}
@@ -246,7 +251,7 @@ class OSSOClient(ServiceClient):
             params["window_index"] = window_index
         async with self._client() as c:
             r = await c.get("/api/structure", params=params)
-            return r.json()
+            return _gui_json(r)
 
     async def screenshot(self, window_index: int | None = None) -> dict:
         params = {}
@@ -254,17 +259,17 @@ class OSSOClient(ServiceClient):
             params["window_index"] = window_index
         async with self._client() as c:
             r = await c.get("/api/screenshot", params=params)
-            return r.json()
+            return _gui_json(r)
 
     async def action(self, action_data: dict) -> dict:
         async with self._client() as c:
             r = await c.post("/api/action", json=action_data)
-            return r.json()
+            return _gui_json(r)
 
     async def capabilities(self) -> dict:
         async with self._client() as c:
             r = await c.get("/api/capabilities")
-            return r.json()
+            return _gui_json(r)
 
 
 def get_clk_client() -> CLKClient:

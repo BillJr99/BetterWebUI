@@ -721,6 +721,27 @@ class TestServicesRoutes:
 
     # -- OSSO routes --
 
+    @pytest.mark.parametrize("status", [401, 500])
+    @pytest.mark.parametrize("path", ["autogui/task", "osso/windows"])
+    def test_gui_http_failure_is_sanitized(self, app_client, path, status, caplog):
+        response = _mock_response({"error": "private upstream response"}, status)
+        response.text = "private upstream response"
+        ctx, _ = _async_client_ctx(response)
+        caplog.set_level("INFO")
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            url = f"/api/services/{path}"
+            if path == "autogui/task":
+                result = app_client.post(url, json={"task": "private task text"})
+            else:
+                result = app_client.get(url)
+        assert result.status_code == 502
+        assert result.json() == {"detail": f"GUI service returned HTTP {status}"}
+        response.json.assert_not_called()
+        assert "private upstream response" not in caplog.text
+        assert "private task text" not in caplog.text
+
     def test_osso_windows(self, app_client):
         windows_data = {"windows": [{"index": 0, "title": "Desktop"}]}
         with patch("services.state.is_enabled", return_value=True), \
