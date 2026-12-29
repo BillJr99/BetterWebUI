@@ -118,7 +118,9 @@ file. `start.sh`, `start-mac.sh` and `start.bat` create the file and pass
 
 For end-to-end tests, set `GUI_SERVICE_KEY_FILE` to the absolute path of the
 test key file before starting Compose. The test stack mounts the same file
-read-only in BetterWebUI, AutoGUI and OSScreenObserver.
+read-only in BetterWebUI, AutoGUI and OSScreenObserver. These containers
+share a loopback interface so the services can verify local requests.
+The host test runner reaches ports 8002 and 5001 on 127.0.0.1.
 
 ### Graceful degradation
 
