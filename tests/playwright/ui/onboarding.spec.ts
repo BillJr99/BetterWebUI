@@ -5,7 +5,7 @@
  * actually appears. Skips if the reset endpoint is unavailable (production
  * build).
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, resetServerState } from './helpers/ui-helpers';
 
 test.describe('onboarding overlay', () => {

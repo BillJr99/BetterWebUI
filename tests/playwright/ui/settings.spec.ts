@@ -2,7 +2,7 @@
  * Settings panel — for each editable section, save → reload → verify persisted.
  * Drives the form via clicks and keyboard input.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

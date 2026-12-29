@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSE } from '../helpers/sse';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -24,7 +24,7 @@ test('CLK research task streams events and completes', async ({ request, baseURL
   expect(typeof task_id).toBe('string');
 
   // Stream events
-  const events = await collectSSE(`${baseURL}/api/services/clk/research/${task_id}/stream`, 30, 90000);
+  const events = await collectSSE(`${baseURL}/api/services/clk/research/${task_id}/stream`, 30, 90000, request);
   expect(events.length).toBeGreaterThan(0);
 
   // Final status check

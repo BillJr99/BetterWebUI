@@ -1,7 +1,7 @@
 /**
  * /api/config — GET + POST round-trip; api_key is never returned in cleartext.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test('GET returns api_key_set boolean but never the raw key', async ({ request }) => {

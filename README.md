@@ -76,11 +76,63 @@ restores normal operation without a restart.
 | POST | `/api/services/{name}/enable` | Enable a service (`clk`, `autogui`, `osso`) |
 | POST | `/api/services/{name}/disable` | Disable a service |
 
+### The service key
+
+Every call between BetterWebUI and the three sibling services carries a shared
+secret in the `X-Service-Key` header. The key lives at `local-keys/service.key`
+in this repository's root, is gitignored, and is created on first start.
+
+The browser never sees it. At start the server prints one sign-in link, and the
+page spends the code in its fragment for an HttpOnly, SameSite=Strict session
+cookie (`/api/session/redeem`). The cookie is accepted only for a request that
+carries this server's own Origin or Referer.
+
+A lost printed link is recoverable from the shell:
+`python3 scripts/new_session_url.py` POSTs to `/api/session/code` with the key
+in the header and prints a fresh link. That route is the only one that can mint
+a code, it needs the key, and it is a POST because minting a code changes server
+state. No other route hands out a code or a session. Every other route needs the
+header or the cookie; `/api/healthz` is the one route that answers without
+either, and it says only `{"ok":true,"auth":"required"}`.
+
+Missing or wrong key: `401 {"ok":false,"error":{"code":"Unauthorized"}}`.
+
+Manage the key with:
+
+```
+python3 scripts/generate_service_key.py           # create it if missing
+python3 scripts/generate_service_key.py --rotate  # replace it
+python3 scripts/generate_service_key.py --check   # presence and permissions
+```
+
+The script refuses to write where git does not ignore the file, and never prints
+the key. On Windows the owner-only permission step is best effort.
+
+**Limit, stated plainly:** the key is a file on this machine. A program running
+as the same user can read it. It stops another user on the host and anything that
+only has the HTTP port.
+
+Set `GUI_SERVICE_KEY` (a value) or `GUI_SERVICE_KEY_FILE` (a path) to override the
+file. `start.sh`, `start-mac.sh` and `start.bat` create the file and pass
+`GUI_SERVICE_KEY_FILE` to every service they start.
+
+For end-to-end tests, set `GUI_SERVICE_KEY_FILE` to the absolute path of the
+test key file before starting Compose. The test stack mounts the same file
+read-only in BetterWebUI, AutoGUI and OSScreenObserver. These containers
+share a loopback interface so the services can verify local requests.
+The host test runner reaches ports 8002 and 5001 on 127.0.0.1.
+
 ### Graceful degradation
 
 When an enabled service is **not running or unreachable**, BetterWebUI returns
 a descriptive HTTP 503 response rather than crashing. The LLM receives the
 error message and relays it to the user.
+
+The AutoGUI task and OSScreenObserver JSON routes preserve HTTP 400 for
+invalid input and return HTTP 502 for other upstream errors. They report
+the status code without forwarding the error body. Chat tools return the
+error to the conversation. Starting a task no longer logs the task text
+or response body. Live controls and event streams use separate handlers.
 
 ### Approval flow
 
@@ -93,6 +145,28 @@ user in the chat interface before the action executes:
 
 Read-only operations (`screen_windows`, `screen_description`,
 `screen_screenshot`) run without an approval prompt.
+
+### Live task view
+
+While an AutoGUI task runs, the **Live** pane (right rail, or the `L` key) shows
+the current screen picture through BetterWebUI's own server at most once a
+second, the current step, and any risky step waiting for a decision. From there
+You can approve or deny that step, pause, resume, stop, or send "do this instead"
+text that becomes the next turn of the task. The pane opens by itself when a chat
+starts an AutoGUI task. The browser calls only BetterWebUI; AutoGUI and
+OSScreenObserver are reached by the server with the service key.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/services/autogui/task/{id}/live` | Status, current step, waiting approval |
+| GET | `/api/services/autogui/task/{id}/live/picture` | Latest screen picture (max 1/s) |
+| POST | `/api/services/autogui/task/{id}/pause` | Pause before the next input |
+| POST | `/api/services/autogui/task/{id}/resume` | Resume a paused task |
+| POST | `/api/services/autogui/task/{id}/stop` | Stop the task |
+| POST | `/api/services/autogui/task/{id}/redirect` | Send replacement text |
+| POST | `/api/services/autogui/task/{id}/approve-step` | Approve or deny one waiting step |
+
+All seven are limited to local callers, like `/api/approve`.
 
 ### Integrated endpoints
 

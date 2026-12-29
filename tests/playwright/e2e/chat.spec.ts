@@ -12,7 +12,7 @@
  * where the model is mocked.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { collectSSE, collectSSEPost } from '../helpers/sse';
 
 // OLLAMA_MODEL is set by run-e2e-docker.sh (e.g. "tinyllama:1.1b").
@@ -59,7 +59,7 @@ test('model list is non-empty', async ({ request }) => {
 
 // ── Chat stream ───────────────────────────────────────────────────────────────
 
-test('simple chat returns a non-empty streaming response', async ({ baseURL }) => {
+test('simple chat returns a non-empty streaming response', async ({ baseURL, request }) => {
   // POST /api/chat returns an SSE stream directly.
     if (!MODEL) test.skip();
   const chatBody = {
@@ -72,6 +72,7 @@ test('simple chat returns a non-empty streaming response', async ({ baseURL }) =
     chatBody,
     200,     // max events
     120_000, // 2 min timeout — model cold start can be slow
+    request, // carries the session cookie the gate asks for
   );
 
   expect(events.length).toBeGreaterThan(0);
@@ -93,7 +94,7 @@ test('conversation is saved and retrievable', async ({ request, baseURL }) => {
     mode: 'trusted',
   };
 
-  const events = await collectSSEPost(`${baseURL}/api/chat`, chatBody, 200, 120_000);
+  const events = await collectSSEPost(`${baseURL}/api/chat`, chatBody, 200, 120_000, request);
   expect(events.find(e => e._done)).toBeDefined();
 
   // The stream should have emitted a conversation_id.

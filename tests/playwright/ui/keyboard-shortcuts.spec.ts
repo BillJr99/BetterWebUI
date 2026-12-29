@@ -2,7 +2,7 @@
  * Keyboard shortcuts — '?' opens the shortcut sheet; 'P' toggles plan pane;
  * 'F' toggles files pane.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

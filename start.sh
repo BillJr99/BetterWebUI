@@ -5,6 +5,9 @@
 # Services started by this script are stopped automatically on exit.
 
 set -e
+# The service key is a secret file. A tight umask means anything else this
+# script writes during setup cannot be group or world readable by accident.
+umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 REPO_ROOT="$(pwd)"
@@ -101,6 +104,15 @@ OW_KEY="$OPENWEBUI_API_KEY"
 OW_MODEL="${OPENWEBUI_MODEL:-}"
 OW_PROVIDER="${LLM_PROVIDER:-openwebui}"
 
+# Service key (contract K): BetterWebUI creates its own at first start and hands
+# it to the services it launches. The key is never printed.
+KEY_DIR="$REPO_ROOT/local-keys"
+KEY_FILE="$KEY_DIR/service.key"
+if [ ! -f "$KEY_FILE" ]; then
+    "$REPO_ROOT/.venv/bin/python" "$REPO_ROOT/scripts/generate_service_key.py" --root "$REPO_ROOT"
+fi
+export GUI_SERVICE_KEY_FILE="$KEY_FILE"
+
 # ── CognitiveLoopKernel ───────────────────────────────────────────────────────
 if is_up "http://localhost:$CLK_PORT/api/healthz"; then
     echo "CognitiveLoopKernel already running on port $CLK_PORT — skipping."
@@ -115,6 +127,7 @@ else
         CLK_OPENWEBUI_ENDPOINT="$OW_URL" \
         CLK_OPENWEBUI_API_KEY="$OW_KEY" \
         CLK_OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$CLK_DIR/.venv/bin/python" -m clk_harness.api
     ) &
     STARTED_PIDS+=("$!")
@@ -132,6 +145,7 @@ else
         OPENWEBUI_BASE_URL="$OW_URL" \
         OPENWEBUI_API_KEY="$OW_KEY" \
         OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$AUTOGUI_DIR/.venv/bin/python" api.py
     ) &
     STARTED_PIDS+=("$!")
@@ -149,6 +163,7 @@ else
         CLK_OPENWEBUI_ENDPOINT="$OW_URL" \
         CLK_OPENWEBUI_API_KEY="$OW_KEY" \
         CLK_OPENWEBUI_MODEL="$OW_MODEL" \
+        GUI_SERVICE_KEY_FILE="$KEY_FILE" \
         exec "$OSSO_DIR/.venv/bin/python" main.py
     ) &
     STARTED_PIDS+=("$!")
@@ -156,7 +171,8 @@ fi
 
 echo ""
 echo "BetterWebUI is starting on http://127.0.0.1:${PORT}"
-echo "Open that link in your browser. Press Ctrl-C in this window to stop."
+echo "The server prints a one-time sign-in link below it. Open that link."
+echo "Press Ctrl-C in this window to stop."
 echo ""
 
 # Run as child process (not exec) so Ctrl-C returns to the shell.

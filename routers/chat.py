@@ -358,9 +358,12 @@ async def test_reset() -> dict:
 async def test_mock_chat(request: Request) -> dict:
     """Toggle the chat mock on/off at runtime. Only available when BWUI_TEST_MODE=1.
 
-    Body: {"enabled": true, "response": "optional custom text"}
+    Body: {"enabled": true, "response": "optional custom text",
+           "tool": {"tool": "autogui_task", "args": {...}}}
     Enabling makes llm.chat_complete() return the canned response instantly so UI
-    tests exercise rendering/flow without waiting for a real model.
+    tests exercise rendering/flow without waiting for a real model. ``tool``
+    makes it answer with one tool call instead of text, which is how a test drives
+    the AutoGUI path; pass null to go back to text.
     """
     if os.environ.get("BWUI_TEST_MODE") != "1":
         raise HTTPException(status_code=404, detail="Not Found")
@@ -368,4 +371,12 @@ async def test_mock_chat(request: Request) -> dict:
     llm._mock_chat_enabled = bool(body.get("enabled", True))
     if "response" in body:
         llm._mock_chat_text = str(body["response"])
-    return {"mock_chat": llm._mock_chat_enabled, "response": llm._mock_chat_text}
+    tool = body.get("tool", None)
+    if tool is not None and not (isinstance(tool, dict) and tool.get("tool")):
+        raise HTTPException(status_code=422, detail="'tool' needs a 'tool' name.")
+    llm._mock_chat_tool = tool
+    return {
+        "mock_chat": llm._mock_chat_enabled,
+        "response": llm._mock_chat_text,
+        "tool": llm._mock_chat_tool,
+    }

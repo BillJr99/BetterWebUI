@@ -1,7 +1,7 @@
 /**
  * AutoGUI via /automate slash command. AutoGUI runs in dry-run mode in tests.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

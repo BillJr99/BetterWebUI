@@ -1,7 +1,7 @@
 /**
  * Scheduled tasks — full CRUD via API plus notifications endpoint.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => { await ensureConfigured(request); });

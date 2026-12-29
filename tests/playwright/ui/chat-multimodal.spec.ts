@@ -2,7 +2,7 @@
  * Multimodal — attach an image, send with vision; ask for image generation.
  * Outcome assertions only.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   getLastAssistantText, ensureConfigured, pickModel,

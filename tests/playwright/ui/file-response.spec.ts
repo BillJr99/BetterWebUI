@@ -2,7 +2,7 @@
  * /api/file-response — used when the assistant asks the user to share a file
  * (file-picker flow). Test the endpoint accepts a payload shape.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 
 test('POST /api/file-response responds to a payload', async ({ request }) => {
   const r = await request.post('/api/file-response', {

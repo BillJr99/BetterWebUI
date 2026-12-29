@@ -11,6 +11,7 @@ import asyncio
 import ipaddress
 import os
 import uuid
+from typing import Optional
 
 from fastapi import HTTPException, Request
 
@@ -37,11 +38,16 @@ class ApprovalState:
         self.events[aid] = asyncio.Event()
         return aid
 
-    async def wait(self, aid: str, timeout: float = 600.0) -> bool:
+    async def wait(self, aid: str, timeout: float = 600.0) -> Optional[bool]:
+        """Wait for an answer. True allowed, False denied, None timed out.
+
+        A timeout is not a denial: the model was told nobody ever answered, and
+        collapsing the two would report a person's "no" that never happened.
+        """
         try:
             await asyncio.wait_for(self.events[aid].wait(), timeout=timeout)
         except asyncio.TimeoutError:
-            return False
+            return None
         return self.results.get(aid, False)
 
     def resolve(self, aid: str, approved: bool) -> bool:
@@ -81,6 +87,32 @@ class FileResponseStore:
 
 
 file_responses = FileResponseStore()
+
+
+class LiveTaskState:
+    """What the live panel shows for one AutoGUI task (contract V).
+
+    The panel reads this rather than the model stream: the latest picture, the
+    current step and the risky step waiting for a decision. Only the server
+    writes it; the browser reads.
+    """
+
+    def __init__(self) -> None:
+        self.current: dict = {}
+
+    def set(self, task_id: str, **fields: object) -> None:
+        entry = self.current.setdefault(task_id, {"task_id": task_id})
+        entry.update(fields)
+
+    def get(self, task_id: str) -> dict:
+        return dict(self.current.get(task_id, {"task_id": task_id}))
+
+    def drop(self, task_id: str) -> None:
+        self.current.pop(task_id, None)
+
+
+live_tasks = LiveTaskState()
+
 _DOCKER_BRIDGE_RANGE = ipaddress.ip_network("172.16.0.0/12")
 
 

@@ -4,6 +4,8 @@ app.py (the composition root) includes each router in ALL_ROUTERS order.
 No paths overlap across routers, so the order only mirrors the original
 app.py declaration order for readability.
 """
+from services import live_view
+
 from . import (
     admin,
     chat,
@@ -32,4 +34,5 @@ ALL_ROUTERS = [
     oauth_routes.router,
     conversations.router,
     chat.router,
+    live_view.router,
 ]

@@ -1,7 +1,7 @@
 /**
  * Scheduled tasks — create via API, verify visible in the UI tab.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ page, request }) => {

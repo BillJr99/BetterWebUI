@@ -5,6 +5,7 @@ import { gatherMountedBundleAttachments, suggestMemoryCandidates } from "./bundl
 import { renderAttachments } from "./composer.js";
 import { loadConversations } from "./conversations.js";
 import { askApproval, flash, handleFileRequest } from "./dialogs.js";
+import { setLiveTask } from "./live.js";
 import { refreshFileTree, renderPlan, setPlanPaneVisible } from "./panels.js";
 import { appendMessage, renderMessages, renderVerificationTrace } from "./render.js";
 import { $, state } from "./state.js";
@@ -145,8 +146,9 @@ export async function send() {
           method: "POST",
           json: {
             approval_id: data.approval_id,
-            approved: result.approved !== undefined ? result.approved : result,
-            trust_session: result.trust_session,
+            // Strictly true, at both ends; see approvalBool.
+            approved: approvalBool(result),
+            trust_session: result.trust_session === true,
             command: result.command,
           },
         });
@@ -164,6 +166,11 @@ export async function send() {
         };
         state.messages.push(sysMsg);
         appendMessage(sysMsg);
+        // AutoGUI's own step stream is the panel's source; point the pane at the
+        // task as soon as it starts (contract V).
+        if (data.tool === "autogui_task" && data.task_id) {
+          setLiveTask(String(data.task_id));
+        }
         return;
       }
       if (event === "notice") {
@@ -336,6 +343,13 @@ export async function handleToolResult(data) {
   const sysMsg = { role: "tool", content: JSON.stringify(r, null, 2).slice(0, 3000) };
   state.messages.push(sysMsg);
   appendMessage(sysMsg);
+
+  // An AutoGUI task is the one tool whose work continues after this turn, so
+  // the live pane follows it (contract V).
+  if (data.tool === "autogui_task") {
+    const id = r && (r.task_id || r.id);
+    if (id) setLiveTask(String(id));
+  }
 }
 
 export async function consumeSSE(res, onEvent) {

@@ -2,7 +2,7 @@
  * Chat mode dropdown — switching to "trusted" should bypass approval prompts
  * for the same shell command we tested in chat-shell.spec.ts.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

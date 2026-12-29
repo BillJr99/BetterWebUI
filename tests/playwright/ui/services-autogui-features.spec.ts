@@ -6,7 +6,7 @@
  *   GET  /api/services/autogui/task/{id}/stream     (SSE)
  *   POST /api/services/autogui/task/{id}/cancel
  */
-import { test, expect, APIRequestContext } from '@playwright/test';
+import { test, expect, APIRequestContext } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test.beforeEach(async ({ request }) => {

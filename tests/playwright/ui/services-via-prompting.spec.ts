@@ -5,7 +5,7 @@
  * call the corresponding tool. We assert outcomes (a tool was called, OR a
  * response came back) — never specific model wording.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

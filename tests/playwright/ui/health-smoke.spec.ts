@@ -2,7 +2,7 @@
  * Sanity checks: the app loads, every sidebar tab can be opened, and there
  * are no JS console errors on a fresh load.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 import { expectServicesHealthy } from './helpers/outcome-helpers';
 

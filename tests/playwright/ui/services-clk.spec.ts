@@ -2,7 +2,7 @@
  * CognitiveLoopKernel via /research slash command and natural-language prompting.
  * Outcome: a research job is created on the CLK service.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

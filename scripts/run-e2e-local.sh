@@ -30,6 +30,7 @@ err()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "  $*"; }
 
 cleanup() {
+    rm -f -- "$COOKIE_JAR" 2>/dev/null || true
     echo ""
     echo "=== Stopping services ==="
     for pid in "${PIDS[@]:-}"; do
@@ -38,12 +39,43 @@ cleanup() {
     wait 2>/dev/null || true
     echo "Done."
 }
+# The session cookie is a credential: keep the jar owner-only and drop it at
+# exit. mktemp gives a name that does not exist yet, so no stale file can be
+# read into a credential store first.
+cookie_jar() {
+    COOKIE_JAR="$(mktemp "${TMPDIR:-/tmp}/bwui-cookies.XXXXXX")"
+    chmod 600 "$COOKIE_JAR" 2>/dev/null || true
+}
 trap cleanup EXIT INT TERM
 
+# Wait for a URL. BetterWebUI's /api/health needs the session cookie (contract
+# K), so the probe signs in first with the key when there is one.
 wait_for() {
     local name="$1" url="$2" max="${3:-60}"
+    local args=()
+    if [[ "$url" == *"/api/health" ]]; then
+        local origin
+        origin="$(echo "$url" | sed -E 's#(https?://[^/]+).*#\1#')"
+        local key="${GUI_SERVICE_KEY:-}"
+        if [[ -z "$key" && -n "${KEY_FILE:-}" && -f "$KEY_FILE" ]]; then
+            key="$(cat "$KEY_FILE")"
+        fi
+        if [[ -n "$key" ]]; then
+            local code
+            code=$(curl -sf -X POST -H "X-Service-Key: $key" \
+                -H "Content-Type: application/json" -d '{}' \
+                "$origin/api/session/code" \
+                | python3 -c "import sys, json; print(json.load(sys.stdin)['code'])") || true
+            if [[ -n "$code" ]]; then
+                cookie_jar
+                curl -sf -c "$COOKIE_JAR" -X POST "$origin/api/session/redeem" \
+                    -H "Content-Type: application/json" -d "{\"code\":\"$code\"}" >/dev/null 2>&1 || true
+                args=(-b "$COOKIE_JAR" -H "Origin: $origin")
+            fi
+        fi
+    fi
     for ((i=0; i<max; i++)); do
-        if curl -sf "$url" >/dev/null 2>&1; then
+        if curl -sf "${args[@]}" "$url" >/dev/null 2>&1; then
             info "✓ $name"
             return 0
         fi
@@ -182,7 +214,14 @@ PIDS+=($!)
 ) &
 PIDS+=($!)
 
-# BetterWebUI
+# BetterWebUI. The service key (contract K) is created once and handed to the
+# sibling services, so their gate accepts this run's calls.
+KEY_FILE="$REPO_ROOT/local-keys/service.key"
+mkdir -p "$(dirname "$KEY_FILE")"
+if [ ! -f "$KEY_FILE" ]; then
+    "$REPO_ROOT/.venv/bin/python" scripts/generate_service_key.py --root "$REPO_ROOT" \
+        || err "Could not create the service key"
+fi
 (
     cd "$REPO_ROOT"
     PORT=$BWUI_PORT \
@@ -191,6 +230,7 @@ PIDS+=($!)
     CLK_BASE_URL="http://localhost:$CLK_PORT" \
     AUTOGUI_BASE_URL="http://localhost:$AUTOGUI_PORT" \
     OSSO_BASE_URL="http://localhost:$OSSO_PORT" \
+    GUI_SERVICE_KEY_FILE="$KEY_FILE" \
     "$REPO_ROOT/.venv/bin/python" app.py \
         >"${TMPDIR:-/tmp}/bwui-e2e-bwui.log" 2>&1
 ) &
@@ -210,7 +250,10 @@ CONFIG_PAYLOAD="{\"base_url\":\"$OPENWEBUI_URL\",\"api_key\":\"$OPENWEBUI_API_KE
 [[ -n "$DEFAULT_MODEL" ]] && CONFIG_PAYLOAD+=",\"default_model\":\"$DEFAULT_MODEL\""
 CONFIG_PAYLOAD+="}"
 
-curl -sf -X POST "http://localhost:$BWUI_PORT/api/config" \
+cookie_jar
+curl -sf -b "$COOKIE_JAR" \
+    -H "Origin: http://localhost:$BWUI_PORT" \
+    -X POST "http://localhost:$BWUI_PORT/api/config" \
     -H "Content-Type: application/json" \
     -d "$CONFIG_PAYLOAD" >/dev/null
 info "✓ BetterWebUI configured"
@@ -230,6 +273,7 @@ echo "    OpenWebUI   : $OPENWEBUI_URL"
 echo ""
 
 BETTERWEBUI_URL="http://localhost:$BWUI_PORT" \
+GUI_SERVICE_KEY="$(cat "$KEY_FILE")" \
 OPENWEBUI_BASE_URL="$OPENWEBUI_URL" \
 OPENWEBUI_API_KEY="$OPENWEBUI_API_KEY" \
 DEFAULT_MODEL="$DEFAULT_MODEL" \

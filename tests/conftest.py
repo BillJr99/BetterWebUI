@@ -10,8 +10,14 @@ are stubbed out so tests run fully offline.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
+
+# TestClient's default Host is `testserver`. The gate allows only loopback names,
+# so the test run declares it rather than the allow list carrying a test-only
+# spelling by default.
+os.environ.setdefault("BETTERWEBUI_ALLOWED_HOSTS", "testserver")
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -26,6 +32,20 @@ if str(PROJECT_ROOT) not in sys.path:
 # ---------------------------------------------------------------------------
 # Isolated data-directory fixture
 # ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def service_key_env(tmp_path, monkeypatch):
+    """A made-up service key for every test (contract K).
+
+    Tests never read the real local-keys/service.key; a throw-away value in the
+    environment keeps the gate out of their way unless they test it.
+    """
+    import services.service_key as sk
+
+    monkeypatch.setenv("GUI_SERVICE_KEY", "test-service-key-not-a-real-one")
+    monkeypatch.delenv("GUI_SERVICE_KEY_FILE", raising=False)
+    sk.reset_cache()
+
 
 @pytest.fixture()
 def isolated_dirs(tmp_path, monkeypatch):
@@ -74,11 +94,23 @@ def isolated_dirs(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def client(isolated_dirs):
-    """Return a synchronous TestClient with patched data paths."""
+    """Return a synchronous TestClient with patched data paths.
+
+    It also holds the session cookie the browser gets (contract K), so a test
+    exercises the same same-origin path a real page does rather than sending the
+    key header by hand.
+    """
     from app import app
-    # Prevent MCP reconciliation from firing on startup in tests
+
     with patch("app.mcp_manager.reconcile", new_callable=AsyncMock):
         with TestClient(app, raise_server_exceptions=True) as c:
+            # Mint the code with the key, then drop the key and keep only the
+            # cookie, which is what a browser holds.
+            c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
+            code = c.post("/api/session/code").json().get("code", "")
+            c.post("/api/session/redeem", json={"code": code})
+            c.headers.pop("X-Service-Key", None)
+            c.headers["Origin"] = "http://testserver"
             yield c
 
 

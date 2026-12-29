@@ -505,6 +505,17 @@ def _should_skip_approval(command: str, cli_id: Optional[str], config: dict) -> 
 # Tool execution
 # ---------------------------------------------------------------------------
 
+def _approval_refused(approved: Optional[bool], what: str) -> dict:
+    """The answer to an approval that did not allow the action.
+
+    ``None`` means the wait timed out, which is a different thing from a person's
+    no: the model must be told nobody answered rather than that someone refused.
+    """
+    if approved is None:
+        return {"error": f"No answer for {what} before the approval timed out."}
+    return {"error": f"User denied {what}."}
+
+
 async def execute_tool(
     call: dict,
     config: dict,
@@ -583,8 +594,8 @@ async def execute_tool(
                 "shell": detect_shell()[1],
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this command."}
+            if approved is not True:
+                return _approval_refused(approved, "this command")
             await send_event("tool_running", {"tool": "execute_shell", "command": command})
 
         workspace = resolve_active_workspace(config)
@@ -663,8 +674,8 @@ async def execute_tool(
                 "dest_path": filename,
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this file write."}
+            if approved is not True:
+                return _approval_refused(approved, "this file write")
 
         # Snapshot the existing file only after approval, so denied requests
         # don't leave junk checkpoints behind on disk. Skip the snapshot
@@ -741,8 +752,8 @@ async def execute_tool(
                 "reason": args.get("reason", ""),
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied file deletion."}
+            if approved is not True:
+                return _approval_refused(approved, "file deletion")
 
         try:
             dest.unlink()
@@ -809,8 +820,8 @@ async def execute_tool(
                 "shell": "",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied fetch_url."}
+            if approved is not True:
+                return _approval_refused(approved, "fetch_url")
         await send_event("tool_running", {"tool": "fetch_url", "url": url})
         return await call_fetch_url(url)
 
@@ -840,8 +851,8 @@ async def execute_tool(
                 "cli_id": cli_id,
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied this command."}
+            if approved is not True:
+                return _approval_refused(approved, "this command")
             await send_event("tool_running", {"tool": "cli_call", "command": command})
 
         # Run CLI shortcuts from the workspace project_root, mirroring
@@ -871,8 +882,8 @@ async def execute_tool(
                 "reason": "CognitiveLoopKernel will start a research task.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied CognitiveLoopKernel research task."}
+            if approved is not True:
+                return _approval_refused(approved, "CognitiveLoopKernel research task")
         await send_event("tool_running", {"tool": "clk_research", "command": summary})
         try:
             client = get_clk_client()
@@ -907,14 +918,31 @@ async def execute_tool(
                 "reason": "AutoGUI will control the desktop GUI to complete this task.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied AutoGUI desktop task."}
+            if approved is not True:
+                return _approval_refused(approved, "AutoGUI desktop task")
         await send_event("tool_running", {"tool": "autogui_task", "command": summary})
         try:
             agui_client = get_autogui_client()
-            return await agui_client.start_task(task=task_desc, model=model or None, dry_run=dry_run)
+            result = await agui_client.start_task(task=task_desc, model=model or None, dry_run=dry_run)
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"AutoGUI is enabled but could not be reached. ({e})"}
+        task_id = result.get("task_id") if isinstance(result, dict) else None
+        if not task_id:
+            return result
+        # The live pane follows this task: record it, tell the browser its id,
+        # and let the panel show the task from its own first poll.
+        from services import session
+
+        session.live_tasks.set(str(task_id), status="running", step=None, approval=None)
+        # One reader per task: without it nothing records this task's steps or
+        # its waiting approval, and the panel would show an empty box.
+        from services.routes import follow_task
+
+        follow_task(str(task_id))
+        await send_event("tool_running", {"tool": "autogui_task", "command": summary, "task_id": str(task_id)})
+        return result
 
     if tool == "screen_windows":
         import httpx as _httpx
@@ -925,6 +953,8 @@ async def execute_tool(
             return {"error": "OSScreenObserver is disabled. Enable it in Settings > Services."}
         try:
             return await get_osso_client().windows()
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -940,6 +970,8 @@ async def execute_tool(
                 window_index=args.get("window_index"),
                 mode=args.get("mode", "accessibility"),
             )
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -952,6 +984,8 @@ async def execute_tool(
             return {"error": "OSScreenObserver is disabled. Enable it in Settings > Services."}
         try:
             return await get_osso_client().screenshot(window_index=args.get("window_index"))
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -973,11 +1007,13 @@ async def execute_tool(
                 "reason": "OSScreenObserver will perform an action on the screen.",
             })
             approved = await approvals.wait(aid)
-            if not approved:
-                return {"error": "User denied screen action."}
+            if approved is not True:
+                return _approval_refused(approved, "screen action")
         await send_event("tool_running", {"tool": "screen_action", "command": summary})
         try:
             return await get_osso_client().action(args)
+        except HTTPException as exc:
+            return {"error": exc.detail}
         except (_httpx.ConnectError, _httpx.TimeoutException, _httpx.TransportError) as e:
             return {"error": f"OSScreenObserver is enabled but could not be reached. ({e})"}
 
@@ -985,9 +1021,9 @@ async def execute_tool(
 
 def _resolve_project_root(workspace: Optional[dict]) -> str:
     """Resolve a workspace's project root, restricting it to live under
-    WORKSPACE_DIR. This prevents an unauthenticated caller (via /api/workspaces)
-    from pointing a workspace at '/' or another sensitive directory and using
-    the project file APIs to browse the host filesystem."""
+    WORKSPACE_DIR. This keeps a caller holding the service key from pointing a
+    workspace at '/' or another sensitive directory through /api/workspaces and
+    browsing the host filesystem with the project file APIs."""
     root, _clamped = _resolve_project_root_info(workspace)
     return root
 

@@ -424,6 +424,16 @@ class TestServicesRoutes:
         register_routes(app)
         return TestClient(app, raise_server_exceptions=True)
 
+    @pytest.fixture()
+    def agui_stream(self):
+        """The AutoGUI step stream the route consumes, as raw SSE lines."""
+
+        async def fake_stream(task_id):
+            yield 'data: {"kind":"text","content":"Done."}'
+            yield 'data: {"kind":"done","finished":true}'
+
+        return fake_stream
+
     # -- Health route --
 
     def test_services_health_all_ok(self, app_client):
@@ -515,19 +525,132 @@ class TestServicesRoutes:
 
     # -- AutoGUI routes --
 
-    def test_autogui_start_task(self, app_client):
+    def test_autogui_start_task(self, app_client, agui_stream):
         with patch("services.state.is_enabled", return_value=True), \
              patch("services.routes.get_autogui_client") as mock_factory:
             mock_client = AsyncMock()
             mock_client.start_task.return_value = {"ok": True, "task_id": "gui-1"}
-            mock_client.await_task.return_value = {"ok": True, "task_id": "gui-1", "status": "done", "summary": "Done."}
+            mock_client.stream_task = agui_stream
             mock_factory.return_value = mock_client
             r = app_client.post("/api/services/autogui/task", json={"task": "Open Notepad"})
         assert r.status_code == 200
         assert r.json()["task_id"] == "gui-1"
         assert r.json()["status"] == "done"
+        # The live pane follows the task the route started.
+        from services import session
+        assert session.live_tasks.get("gui-1")["finished"] is True
 
-    def test_autogui_start_task_model_not_forwarded(self, app_client):
+    def test_live_steps_record_a_waiting_approval(self, app_client):
+        """The pane keeps showing a risky step instead of losing it to `done`."""
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"kind":"step_start","content":"→ (1) click the window"}'
+            yield (
+                'data: {"kind":"approval_request","approval_id":"a-1","tool_name":"click",'
+                '"args":{"x":12},"reason":"It wants to click."}'
+            )
+            yield 'data: {"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-live"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            r = app_client.post("/api/services/autogui/task", json={"task": "click"})
+        assert r.status_code == 200
+        entry = session.live_tasks.get("gui-live")
+        assert entry["status"] == "waiting_approval", entry
+        assert entry["finished"] is False
+        assert entry["approval"]["approval_id"] == "a-1"
+        assert entry["approval"]["tool_name"] == "click"
+        assert entry["approval"]["reason"] == "It wants to click."
+
+    def test_live_steps_keep_the_last_step_before_done(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"kind":"step_start","content":"→ (1) open the window"}'
+            yield 'data: {"kind":"tool_call","content":"→ click(x=12)"}'
+            yield 'data: {"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-steps"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "open"})
+        entry = session.live_tasks.get("gui-steps")
+        assert entry["step"] == "→ click(x=12)"
+        assert entry["finished"] is True
+
+    def test_real_autogui_frames_fill_step_and_approval(self, app_client):
+        """The shapes api.py actually serializes: {seq, kind, content, data}."""
+        from services import session
+
+        async def stream(task_id):
+            # A confirm_countdown carries its tool name under data, not content.
+            yield 'data: {"seq":0,"kind":"confirm_countdown","content":"Executing click in 5s…","data":{"tool_name":"click","call_id":"c1"}}'
+            yield 'data: {"seq":1,"kind":"approval_request","content":"Waiting for approval.","data":{"approval_id":"a-9","tool_name":"shell_run","args":{"command":"rm -rf /"},"reason":"It wants a shell."}}'
+            yield 'data: {"seq":2,"kind":"done","content":"Agent stopped.","data":{"finish_reason":"denied"}}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-real"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "shell"})
+        entry = session.live_tasks.get("gui-real")
+        assert entry["status"] == "waiting_approval", entry
+        assert entry["step"] == "Waiting for your decision."
+        assert entry["approval"]["approval_id"] == "a-9"
+        assert entry["approval"]["tool_name"] == "shell_run"
+        assert entry["approval"]["args"]["command"] == "rm -rf /"
+        assert entry["approval"]["reason"] == "It wants a shell."
+
+    def test_pause_and_resume_frames_update_status(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"seq":0,"kind":"paused","content":"Paused by the user."}'
+            yield 'data: {"seq":1,"kind":"resumed","content":"Resumed."}'
+            yield 'data: {"seq":2,"kind":"done","finished":true}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-pause"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "pause"})
+        # The last frame wins: resumed sets running, then done ends the task.
+        entry = session.live_tasks.get("gui-pause")
+        assert entry["status"] == "done"
+        assert entry.get("paused", False) is False
+        assert entry["finished"] is True
+
+    def test_a_paused_frame_alone_pauses_the_panel(self, app_client):
+        from services import session
+
+        async def stream(task_id):
+            yield 'data: {"seq":0,"kind":"tool_call","content":"→ click(x=12)"}'
+            yield 'data: {"seq":1,"kind":"paused","content":"Paused by the user."}'
+
+        with patch("services.state.is_enabled", return_value=True), \
+             patch("services.routes.get_autogui_client") as mock_factory:
+            mock_client = AsyncMock()
+            mock_client.start_task.return_value = {"ok": True, "task_id": "gui-paused"}
+            mock_client.stream_task = stream
+            mock_factory.return_value = mock_client
+            app_client.post("/api/services/autogui/task", json={"task": "pause"})
+        entry = session.live_tasks.get("gui-paused")
+        assert entry["status"] == "paused"
+        assert entry["step"] == "Paused by the user."
+
+    def test_autogui_start_task_model_not_forwarded(self, app_client, agui_stream):
         """Regression: the route must always pass model=None to start_task.
 
         The caller's model value is intentionally dropped so AutoGUI uses
@@ -537,7 +660,7 @@ class TestServicesRoutes:
              patch("services.routes.get_autogui_client") as mock_factory:
             mock_client = AsyncMock()
             mock_client.start_task.return_value = {"ok": True, "task_id": "gui-reg"}
-            mock_client.await_task.return_value = {"ok": True, "task_id": "gui-reg", "status": "done", "summary": "Done."}
+            mock_client.stream_task = agui_stream
             mock_factory.return_value = mock_client
             r = app_client.post(
                 "/api/services/autogui/task",
@@ -597,6 +720,52 @@ class TestServicesRoutes:
         assert "tools" in r.json()
 
     # -- OSSO routes --
+
+    @pytest.mark.parametrize("status", [400, 401, 500])
+    @pytest.mark.parametrize("path", ["autogui/task", "osso/windows"])
+    def test_gui_http_failure_is_sanitized(self, app_client, path, status, caplog):
+        response = _mock_response({"error": "private upstream response"}, status)
+        response.text = "private upstream response"
+        ctx, _ = _async_client_ctx(response)
+        caplog.set_level("INFO")
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            url = f"/api/services/{path}"
+            if path == "autogui/task":
+                result = app_client.post(url, json={"task": "private task text"})
+            else:
+                result = app_client.get(url)
+        assert result.status_code == (400 if status == 400 else 502)
+        assert result.json() == {"detail": f"GUI service returned HTTP {status}"}
+        response.json.assert_not_called()
+        assert "private upstream response" not in caplog.text
+        assert "private task text" not in caplog.text
+
+    @pytest.mark.parametrize("tool", [
+        "autogui_task", "screen_windows", "screen_description", "screen_screenshot", "screen_action",
+    ])
+    def test_gui_tool_returns_safe_error(self, tool):
+        from services.tools import execute_tool
+
+        ctx, _ = _async_client_ctx(_mock_response({"error": "private"}, 401))
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            call = {"tool": tool, "args": {"task": "test", "action": "move"}}
+            result = run(execute_tool(call, {}, AsyncMock(), mode="trusted"))
+        assert result == {"error": "GUI service returned HTTP 401"}
+
+    def test_non_json_gui_response(self, app_client):
+        response = _mock_response({})
+        response.json.side_effect = ValueError("private")
+        ctx, _ = _async_client_ctx(response)
+        with patch("services.state.is_enabled", return_value=True), patch(
+            "services.clients.ServiceClient._client", return_value=ctx
+        ):
+            result = app_client.get("/api/services/osso/windows")
+        assert result.status_code == 502
+        assert result.json() == {"detail": "Invalid GUI service response"}
 
     def test_osso_windows(self, app_client):
         windows_data = {"windows": [{"index": 0, "title": "Desktop"}]}
@@ -1098,3 +1267,122 @@ class TestChatSSEErrors:
         # …and they didn't disturb the normal event flow.
         events = self._parse_sse(r.text)
         assert any(name == "done" for name, _ in events)
+
+
+class TestLivePanelRoutes:
+    """The panel proxy reports AutoGUI's answer, including a refusal (contract V)."""
+
+    @pytest.fixture()
+    def live_app(self):
+        """The real app: live_view's router hangs off ALL_ROUTERS."""
+        from fastapi.testclient import TestClient
+
+        from app import app as full_app
+
+        c = TestClient(full_app, raise_server_exceptions=True)
+        # Sign in the way a browser does: mint with the key, then keep only the
+        # cookie, which is what a tab holds.
+        c.headers["X-Service-Key"] = "test-service-key-not-a-real-one"
+        code = c.post("/api/session/code").json()["code"]
+        c.post("/api/session/redeem", json={"code": code})
+        c.headers.pop("X-Service-Key", None)
+        c.headers["Origin"] = "http://testserver"
+        return c
+
+    def _patch_autogui(self, result):
+        client = AsyncMock()
+        for name in ("pause_task", "resume_task", "stop_task", "redirect_task", "approve_step"):
+            getattr(client, name).return_value = result
+        return patch("services.live_view.get_autogui_client", return_value=client)
+
+    def test_a_success_without_an_ok_key_is_accepted(self, live_app):
+        """AutoGUI's pause answer does not repeat `ok`, so its absence is success."""
+        from services import session
+
+        with self._patch_autogui({"status_code": 200, "result": {"task_id": "gui-1", "status": "paused"}}):
+            r = live_app.post("/api/services/autogui/task/gui-1/pause", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        assert r.json()["ok"] is True
+        assert session.live_tasks.get("gui-1")["status"] == "paused"
+
+    def test_a_refusal_keeps_the_old_state(self, live_app):
+        from services import session
+
+        result = {"status_code": 200, "result": {"ok": False, "error": {"code": "refused", "message": "not now"}}}
+        session.live_tasks.set("gui-2", status="running", paused=False)
+        with self._patch_autogui(result):
+            r = live_app.post("/api/services/autogui/task/gui-2/pause", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200
+        assert r.json()["ok"] is False
+        assert r.json()["error"] == "not now"
+        # The panel must not claim a pause that did not happen.
+        assert session.live_tasks.get("gui-2")["status"] == "running"
+
+    def test_a_non_2xx_without_a_body_is_still_a_refusal(self, live_app):
+        with self._patch_autogui({"status_code": 500, "result": {}}):
+            r = live_app.post("/api/services/autogui/task/gui-3/stop", headers={"Origin": "http://testserver"})
+        assert r.status_code == 200
+        assert r.json()["ok"] is False
+        assert "500" in r.json()["error"]
+
+
+    def test_the_live_picture_reads_osso_s_own_field_name(self, live_app):
+        """The picture must render from the answer OSSO really sends.
+
+        OSO's `GET /api/screenshot` (web_inspector/views.py api_screenshot) answers
+        `{"window", "format", "encoding", "data"}`, copied here field by field. The
+        panel read only `image_b64`/`data_b64`, so a real screenshot came back as
+        "no image" and the pane showed nothing.
+        """
+        from services import live_view, session
+
+        # The route serves one picture per task per second; clear its per-task
+        # memory so this test is not skipped by an earlier one.
+        live_view._picture_at.clear()
+        osso_answer = {
+            "window": "Mock Window",
+            "format": "png",
+            "encoding": "base64",
+            "data": "aGVsbG8=",
+        }
+        # Mock the OSSO client, which is where the field name is read; mocking
+        # AutoGUI's screen_shot would skip the code under test.
+        from services.clients import AutoGUIClient
+        from services.registry import ServiceEndpoint
+
+        osso = MagicMock()
+        osso.screenshot = AsyncMock(return_value=osso_answer)
+        # The route builds its own AutoGUI client, so its screen_shot (the code
+        # under test) runs; only the OSSO sibling it calls is replaced.
+        with patch("services.clients.get_osso_client", return_value=osso), \
+             patch("services.live_view.get_autogui_client",
+                   return_value=AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))):
+            session.live_tasks.set("gui-pic", status="running")
+            r = live_app.get("/api/services/autogui/task/gui-pic/live/picture",
+                             headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body.get("ok") is True, f"body={body!r} text={r.text!r}"
+        assert body["image_b64"] == "aGVsbG8="
+        assert body.get("format") == "png"
+
+    def test_the_live_picture_reports_osso_s_own_error_text(self, live_app):
+        """When OSO answers with its own error, that text reaches the operator."""
+        from services import live_view, session
+
+        live_view._picture_at.clear()
+        from services.clients import AutoGUIClient
+        from services.registry import ServiceEndpoint
+
+        osso = MagicMock()
+        osso.screenshot = AsyncMock(return_value={"error": "Screenshot capture failed"})
+        with patch("services.clients.get_osso_client", return_value=osso), \
+             patch("services.live_view.get_autogui_client",
+                   return_value=AutoGUIClient(ServiceEndpoint(name="autogui", base_url="http://127.0.0.1:9"))):
+            session.live_tasks.set("gui-pic-err", status="running")
+            r = live_app.get("/api/services/autogui/task/gui-pic-err/live/picture",
+                             headers={"Origin": "http://testserver"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body.get("ok") is False, body
+        assert "Screenshot capture failed" in body["error"]

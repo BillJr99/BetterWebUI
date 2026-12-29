@@ -2,7 +2,7 @@
  * Skills — create via UI, list, delete. Also verify load_skill is invoked
  * when a chat prompt matches a skill description.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured,
   sendChatMessage, waitForAssistantResponse,

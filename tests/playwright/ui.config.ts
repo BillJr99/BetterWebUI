@@ -9,7 +9,10 @@
  *   npx playwright test --config ui.config.ts
  *   npx playwright test --config ui.config.ts --headed
  */
+import fs from 'fs';
 import { defineConfig, devices } from '@playwright/test';
+// Replaces Playwright's `request` with one that carries the setup's session.
+import './fixtures/auth';
 
 export default defineConfig({
   testDir: './ui',
@@ -23,6 +26,11 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'ui-report' }]],
   use: {
     baseURL: process.env.BETTERWEBUI_URL ?? 'http://localhost:8765',
+    // The setup's session, so a tab is signed in like a person. When the file
+    // is absent Playwright falls back to an empty jar and the spec skips.
+    storageState: fs.existsSync(`${__dirname}/auth-storage-state.json`)
+      ? `${__dirname}/auth-storage-state.json`
+      : undefined,
     trace: 'on',          // Always capture traces — cheap to produce, invaluable to debug.
     video: 'retain-on-failure',
     screenshot: 'only-on-failure',

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 
 test('OSScreenObserver returns window list', async ({ request }) => {
   const r = await request.get('/api/services/osso/windows');

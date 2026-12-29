@@ -1,7 +1,7 @@
 /**
  * MCP reconciliation — restart/sync registered servers.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { ensureConfigured } from './helpers/ui-helpers';
 
 test('POST /api/mcp/reconcile responds and updates server statuses', async ({ request }) => {

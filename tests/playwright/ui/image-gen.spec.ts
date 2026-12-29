@@ -1,7 +1,7 @@
 /**
  * Image generation prompt — best-effort. Skipped if no image model configured.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

@@ -58,15 +58,21 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8080:8080"
+      - "127.0.0.1:8002:8002"
+      - "127.0.0.1:5001:5001"
     environment:
       PORT: "8080"
       WORKSPACE_DIR: /workspace
+      # The service key (contract K): the host's key file, shared read-only.
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
       # Allow Playwright (from host, arriving via Docker bridge) to call
       # local-only endpoints such as /api/chat.
       BETTERWEBUI_ALLOW_DOCKER: "true"
       CLK_BASE_URL: http://clk:8001
-      AUTOGUI_BASE_URL: http://autogui:8002
-      OSSO_BASE_URL: http://osso:5001
+      # The services check Host before authentication. Share this stack's
+      # loopback interface so the same checks run here as on a workstation.
+      AUTOGUI_BASE_URL: ${BWUI_AUTOGUI_BASE_URL:-http://127.0.0.1:8002}
+      OSSO_BASE_URL: http://127.0.0.1:5001
       # Trim system prompt and cap output so the test suite finishes fast
       # on a CPU-only CI runner. Has no effect outside test runs.
       BWUI_TEST_MODE: "1"
@@ -75,6 +81,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - betterwebui-data:/app/data
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
     depends_on:
       openwebui:
         condition: service_healthy
@@ -116,11 +123,13 @@ services:
     build:
       context: ../../autogui
     command: ["python", "api.py"]
-    ports:
-      - "8002:8002"
+    network_mode: "service:betterwebui"
     environment:
       AUTOGUI_DRY_RUN: "true"
       AUTOGUI_API_PORT: "8002"
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
+    volumes:
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
 
   # ── OSScreenObserver (mock) ──────────────────────────────────────────────────
   osso:
@@ -130,8 +139,11 @@ services:
     # Flask server is reachable across the docker bridge (port mapping can't
     # reach a container's loopback interface).
     command: ["python", "main.py", "--mock", "--mode", "inspect", "--host", "0.0.0.0"]
-    ports:
-      - "5001:5001"
+    network_mode: "service:betterwebui"
+    environment:
+      GUI_SERVICE_KEY_FILE: /run/bwui-service.key
+    volumes:
+      - ${GUI_SERVICE_KEY_FILE:-./local-keys/service.key}:/run/bwui-service.key:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/api/healthz').read()"]
       interval: 10s

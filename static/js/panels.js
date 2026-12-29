@@ -63,7 +63,7 @@ export function setFilesPaneVisible(show) {
 }
 
 export function updateRightRailVisibility() {
-  setRightRailVisible(state.planPaneVisible || state.filesPaneVisible);
+  setRightRailVisible(state.planPaneVisible || state.filesPaneVisible || state.livePaneVisible);
 }
 
 // ---------------------------------------------------------------------------

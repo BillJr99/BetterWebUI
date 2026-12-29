@@ -3,7 +3,7 @@
  * Outcome: a rendered <span class="katex"> or a <pre><code> exists when
  * asked for them.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import {
   gotoApp, dismissOnboardingIfPresent, sendChatMessage, waitForAssistantResponse,
   ensureConfigured, pickModel,

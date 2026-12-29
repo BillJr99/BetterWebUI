@@ -3,7 +3,7 @@
  * shows in the UI, then delete. We use the API rather than driving the
  * "+ Add from registry" modal to keep the test resilient across UI changes.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../fixtures/session';
 import { gotoApp, dismissOnboardingIfPresent, openTab, ensureConfigured } from './helpers/ui-helpers';
 
 const NAME = 'pw-mcp-test';

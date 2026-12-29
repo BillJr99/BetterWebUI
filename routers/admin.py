@@ -8,11 +8,13 @@ forwarding properties).
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import verification as _verification
@@ -238,12 +240,90 @@ async def memory_extract(body: MemoryExtractIn, request: Request) -> dict:
     return {"candidates": cleaned}
 # --- Health ---
 
+@router.get("/api/healthz")
+async def healthz(request: Request) -> dict:
+    """Liveness only, and never more than the contract allows (contract K).
+
+    Without the key this is ``{"ok":true,"auth":"required"}``; a caller holding
+    the key gets ``auth`` set to ``ok``. No other detail leaves this route.
+    """
+    from services import service_key
+
+    return service_key.healthz_body(request)
+
+
+class SessionRedeemIn(BaseModel):
+    code: str
+
+
+@router.post("/api/session/code")
+async def session_code(request: Request) -> dict:
+    """Mint a one-time code, for a caller that already holds the key.
+
+    This is the only route that can hand out a code, and it is not a public
+    path: the middleware demands the key before the handler runs, and the
+    handler checks it again. It exists because a lost printed link has to be
+    recoverable, which is what ``scripts/new_session_url.py`` calls. It is a
+    POST because it changes server state (it stores a pending code) and
+    because a GET would put the request in access logs.
+    """
+    from services import auth, service_key
+
+    if not service_key.host_allowed(service_key.request_host(request)):
+        raise HTTPException(403, "This endpoint is limited to local callers.")
+    if not service_key.is_valid_key(service_key.request_key(request), service_key.load_service_key()):
+        raise HTTPException(401, "A valid service key is required.")
+    return {"ok": True, "code": auth.new_session_code()}
+
+@router.post("/api/test/session-code")
+async def test_session_code() -> dict:
+    """Mint a sign-in code for the browser tests. Test mode only.
+
+    A real operator signs in by opening the link printed at start, which needs
+    no route. The Playwright suites drive an actual browser tab, and a browser
+    cannot read that printed line, so under BWUI_TEST_MODE=1 this mints a code
+    the same way the start-up path does. It is 404 in production: the endpoint
+    exists only so a test can put a session in a tab.
+    """
+    if os.environ.get("BWUI_TEST_MODE") != "1":
+        raise HTTPException(404, "Not Found")
+    from services import auth
+
+    return {"ok": True, "code": auth.new_session_code()}
+
+
+@router.post("/api/session/redeem")
+async def redeem_session(body: SessionRedeemIn, request: Request) -> JSONResponse:
+    """Trade the inspector's one-time code for a session cookie (contract K).
+
+    The key itself never reaches the page. The cookie is HttpOnly and
+    SameSite=Strict, and the service accepts it only from this server's own page.
+    """
+    from services import auth, service_key
+
+    if not service_key.host_allowed(service_key.request_host(request)):
+        raise HTTPException(403, "This endpoint is limited to local callers.")
+    ok = auth.redeem_session_code(body.code)
+    response = JSONResponse({"ok": ok})
+    if ok:
+        auth.set_session_cookie(response)
+    return response
+
+
 @router.get("/api/health")
 async def health() -> dict:
+    from services import service_key
+
+    try:
+        service_key.load_service_key()
+        auth_state = "ok"
+    except service_key.ServiceKeyError:
+        auth_state = "missing"
     mcp_status = mcp.mcp_manager.status()
     lint_issues = skills._lint_skills() + skills._lint_mcp() + skills._lint_cli()
     return {
         "ok": True,
+        "auth": auth_state,
         "platform": platform.system(),
         "shell": tools.detect_shell()[1],
         "skills": len(skills.list_skill_files()),
